@@ -42,9 +42,14 @@ import {
   Phone,
   Smile,
   MessageSquare,
-  Menu
+  Menu,
+  LayoutDashboard,
+  Plus,
+  Trash2,
+  Megaphone
 } from 'lucide-react';
 import { View, Profession, User as UserType } from '../types';
+import { onCallScheduleData } from '../data/onCallScheduleData';
 
 // Custom SVG component for Lungs - highly defined and readable at small 16x16 / 24x24 sizes
 const LungsIcon = (props: any) => (
@@ -94,6 +99,7 @@ interface SidebarProps {
   currentView?: View;
   isMobileDrawerOpen?: boolean;
   onCloseMobileDrawer?: () => void;
+  onOpenCalendar?: () => void;
 }
 
 interface MenuItem {
@@ -185,6 +191,51 @@ const getPrefix = (profession?: Profession, fullName?: string): string => {
   }
 };
 
+const ACCENT_MAP: Record<string, string> = {
+  lopez: 'López',
+  ruben: 'Rubén',
+  benjamin: 'Benjamín',
+  cortes: 'Cortés',
+  yepez: 'Yépez',
+  victor: 'Víctor',
+  valdes: 'Valdés',
+  patino: 'Patiño',
+  jose: 'José',
+  maria: 'María',
+  sofia: 'Sofía',
+  genesis: 'Génesis',
+  martinez: 'Martínez',
+  gonzalez: 'González',
+  rodriguez: 'Rodríguez',
+  hernandez: 'Hernández',
+  perez: 'Pérez',
+  sanchez: 'Sánchez',
+  ramirez: 'Ramírez',
+  diaz: 'Díaz',
+  munoz: 'Muñoz',
+  nunez: 'Núñez',
+  vasquez: 'Vásquez',
+  fernandez: 'Fernández',
+  gomez: 'Gómez',
+  jimenez: 'Jiménez',
+  alvarez: 'Álvarez',
+  gutierrez: 'Gutiérrez',
+  chavez: 'Chávez',
+};
+
+const formatDoctorName = (rawName: string): string => {
+  return rawName
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      const plain = lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (ACCENT_MAP[plain]) return ACCENT_MAP[plain];
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+};
+
 const Sidebar: React.FC<SidebarProps> = ({
   loggedInUser,
   onSelectMenuItem,
@@ -199,6 +250,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   currentView,
   isMobileDrawerOpen,
   onCloseMobileDrawer,
+  onOpenCalendar,
 }) => {
   const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({
     fichas_clinicas: true,
@@ -250,6 +302,15 @@ const Sidebar: React.FC<SidebarProps> = ({
       setActiveModalLink(linkId as keyof typeof EXTERNAL_LINKS_DATA);
     }
   };
+
+  // Today's Urgencia No Programada (De Llamado)
+  const todayOnCallNames = useMemo(() => {
+    const today = new Date();
+    const yr = today.getFullYear();
+    const mo = today.getMonth();
+    const dy = today.getDate();
+    return onCallScheduleData?.[yr]?.[mo]?.[dy] || [];
+  }, []);
 
   // Menu categories formatted with FICHAS CLÍNICAS containing ECICEP, Crónico, etc.
   const menuCategories = useMemo<MenuCategory[]>(() => {
@@ -416,21 +477,6 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   const activeModalData = activeModalLink ? EXTERNAL_LINKS_DATA[activeModalLink] : null;
 
-  const [now, setNow] = useState(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formattedDateTimeHeader = useMemo(() => {
-    const hours = String(now.getHours()).padStart(2, '0');
-    const minutes = String(now.getMinutes()).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const year = now.getFullYear();
-    return `${hours}:${minutes} ${day}/${month}/${year}`;
-  }, [now]);
-
   return (
     <>
       <aside
@@ -438,191 +484,271 @@ const Sidebar: React.FC<SidebarProps> = ({
           }`}
       >
 
-      {/* Main Content List matching the requested screenshot layout */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 custom-scrollbar">
+        {/* Main Content List matching the requested screenshot layout */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 custom-scrollbar">
 
-        {/* Top Direct Items: Home, Mis Pacientes & SAPU */}
-        <div className="space-y-1">
-          <button
-            onClick={() => onSelectMenuItem('menu')}
-            className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'menu'
-              ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-              }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Home className={`w-4 h-4 shrink-0 ${currentView === 'menu' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
-              {!isCollapsed && <span className="truncate">Inicio</span>}
-            </div>
-          </button>
-
-          <button
-            onClick={() => onSelectMenuItem('misPacientes')}
-            className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'misPacientes'
-              ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-              }`}
-            title="Mis Pacientes"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Users className={`w-4 h-4 shrink-0 ${currentView === 'misPacientes' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
-              {!isCollapsed && <span className="truncate">Mis Pacientes</span>}
-            </div>
-          </button>
-
-          <button
-            onClick={() => onSelectMenuItem('sapu')}
-            className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'sapu'
-              ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-              }`}
-            title="SAPU"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Hospital className={`w-4 h-4 shrink-0 ${currentView === 'sapu' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
-              {!isCollapsed && <span className="truncate">SAPU</span>}
-            </div>
-          </button>
-        </div>
-
-        {/* Section Accordions */}
-        <div className="space-y-4">
-          {menuCategories.map(cat => {
-            const isOpen = openCategories[cat.id];
-            const CatIcon = cat.icon;
-
-            if (isCollapsed) {
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => toggleCategory(cat.id)}
-                  className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl hover:bg-slate-200/60 text-slate-700 transition-colors cursor-pointer"
-                  title={cat.label}
-                >
-                  <CatIcon className="w-4 h-4 text-sky-600" />
-                </button>
-              );
-            }
-
-            return (
-              <div key={cat.id} className="space-y-1.5">
-
-                {/* Category Header with Category Icon */}
-                <button
-                  onClick={() => toggleCategory(cat.id)}
-                  className="w-full flex items-center justify-between px-2 py-1.5 text-left text-slate-600 font-bold text-xs tracking-tight hover:text-slate-900 transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CatIcon className="w-4 h-4 text-slate-500 group-hover:text-sky-600 shrink-0" />
-                    <span className="truncate">{cat.label}</span>
-                  </div>
-                  {isOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 shrink-0" />
-                  )}
-                </button>
-
-                {/* Sub Items or Sub Groups */}
-                {isOpen && (
-                  <div className="space-y-2 pt-0.5 pl-2">
-
-                    {/* Render SubGroups if present (e.g. inside FICHAS CLÍNICAS) */}
-                    {cat.subGroups && cat.subGroups.map(sub => {
-                      const isNinoSano = sub.id === 'nino_sano';
-                      const showAll = openCategories['nino_sano_all'];
-                      const medicalTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
-
-                      const itemsToDisplay = isNinoSano && !showAll
-                        ? sub.items.filter(item => medicalTypes.includes(item.view || ''))
-                        : sub.items;
-
-                      return (
-                        <div key={sub.id} className="space-y-1">
-                          <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-2 pt-1">
-                            {sub.label}
-                          </div>
-                          <div className="space-y-0.5">
-                            {itemsToDisplay.map(item => {
-                              const isSelectedItem = currentView === item.view;
-                              const ItemIcon = item.icon;
-                              const isStar = medicalTypes.includes(item.view || '');
-
-                              return (
-                                <button
-                                  key={item.id}
-                                  onClick={() => {
-                                    if (item.view) onSelectMenuItem(item.view);
-                                  }}
-                                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
-                                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
-                                    : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                                    }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
-                                    {isStar && <Star className="w-3 h-3 text-sky-500 fill-sky-500 shrink-0" />}
-                                    <span className="truncate">{item.label}</span>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                            {isNinoSano && (
-                              <button
-                                onClick={() => setOpenCategories(prev => ({ ...prev, nino_sano_all: !prev['nino_sano_all'] }))}
-                                className="w-full text-center py-1 text-[10.5px] font-bold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
-                              >
-                                {showAll ? 'Ver menos (solo médico)' : 'Ver más controles...'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {/* Render Direct Items if no subGroups */}
-                    {cat.items && cat.items.map(item => {
-                      const isSelectedItem = currentView === item.view;
-                      const ItemIcon = item.icon;
-
-                      return (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            if (item.isExternalLink && item.externalLinkId) {
-                              handleExternalLinkClick(item.externalLinkId);
-                            } else if (item.view === 'hojaDiariaRem' && onOpenRem) {
-                              onOpenRem();
-                            } else if (item.view) {
-                              onSelectMenuItem(item.view);
-                            }
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
-                            ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                            }`}
-                        >
-                          <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      );
-                    })}
-
-                  </div>
-                )}
+          {/* Top Direct Items: Home, Mis Pacientes & SAPU */}
+          <div className="space-y-1">
+            <button
+              onClick={() => onSelectMenuItem('menu')}
+              className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'menu' || currentView === 'dashboard'
+                ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                }`}
+              title="Inicio"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Home className={`w-4 h-4 shrink-0 ${currentView === 'menu' || currentView === 'dashboard' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
+                {!isCollapsed && <span className="truncate">Inicio</span>}
               </div>
-            );
-          })}
+            </button>
+
+            <button
+              onClick={() => onSelectMenuItem('misPacientes')}
+              className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'misPacientes'
+                ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                }`}
+              title="Mis Pacientes"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className={`w-4 h-4 shrink-0 ${currentView === 'misPacientes' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
+                {!isCollapsed && <span className="truncate">Mis Pacientes</span>}
+              </div>
+            </button>
+
+            <button
+              onClick={() => onSelectMenuItem('sapu')}
+              className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${currentView === 'sapu'
+                ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                }`}
+              title="SAPU"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Hospital className={`w-4 h-4 shrink-0 ${currentView === 'sapu' ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
+                {!isCollapsed && <span className="truncate">SAPU</span>}
+              </div>
+            </button>
+          </div>
+
+          {/* Section Accordions */}
+          <div className="space-y-4">
+            {menuCategories.map(cat => {
+              const isOpen = openCategories[cat.id];
+              const CatIcon = cat.icon;
+
+              if (isCollapsed) {
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => toggleCategory(cat.id)}
+                    className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl hover:bg-slate-200/60 text-slate-700 transition-colors cursor-pointer"
+                    title={cat.label}
+                  >
+                    <CatIcon className="w-4 h-4 text-sky-600" />
+                  </button>
+                );
+              }
+
+              return (
+                <div key={cat.id} className="space-y-1.5">
+
+                  {/* Category Header with Category Icon */}
+                  <button
+                    onClick={() => toggleCategory(cat.id)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 text-left text-slate-600 font-bold text-xs tracking-tight hover:text-slate-900 transition-colors cursor-pointer group"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CatIcon className="w-4 h-4 text-slate-500 group-hover:text-sky-600 shrink-0" />
+                      <span className="truncate">{cat.label}</span>
+                    </div>
+                    {isOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 shrink-0" />
+                    )}
+                  </button>
+
+                  {/* Sub Items or Sub Groups */}
+                  {isOpen && (
+                    <div className="space-y-2 pt-0.5 pl-2">
+
+                      {/* Render SubGroups if present (e.g. inside FICHAS CLÍNICAS) */}
+                      {cat.subGroups && cat.subGroups.map(sub => {
+                        const isNinoSano = sub.id === 'nino_sano';
+                        const showAll = openCategories['nino_sano_all'];
+                        const medicalTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
+
+                        const itemsToDisplay = isNinoSano && !showAll
+                          ? sub.items.filter(item => medicalTypes.includes(item.view || ''))
+                          : sub.items;
+
+                        return (
+                          <div key={sub.id} className="space-y-1">
+                            <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-2 pt-1">
+                              {sub.label}
+                            </div>
+                            <div className="space-y-0.5">
+                              {itemsToDisplay.map(item => {
+                                const isSelectedItem = currentView === item.view;
+                                const ItemIcon = item.icon;
+                                const isStar = medicalTypes.includes(item.view || '');
+
+                                return (
+                                  <button
+                                    key={item.id}
+                                    onClick={() => {
+                                      if (item.view) onSelectMenuItem(item.view);
+                                    }}
+                                    className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
+                                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
+                                      : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                                      }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
+                                      {isStar && <Star className="w-3 h-3 text-sky-500 fill-sky-500 shrink-0" />}
+                                      <span className="truncate">{item.label}</span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                              {isNinoSano && (
+                                <button
+                                  onClick={() => setOpenCategories(prev => ({ ...prev, nino_sano_all: !prev['nino_sano_all'] }))}
+                                  className="w-full text-center py-1 text-[10.5px] font-bold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
+                                >
+                                  {showAll ? 'Ver menos (solo médico)' : 'Ver más controles...'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Render Direct Items if no subGroups */}
+                      {cat.items && cat.items.map(item => {
+                        const isSelectedItem = currentView === item.view;
+                        const ItemIcon = item.icon;
+
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              if (item.isExternalLink && item.externalLinkId) {
+                                handleExternalLinkClick(item.externalLinkId);
+                              } else if (item.view === 'hojaDiariaRem' && onOpenRem) {
+                                onOpenRem();
+                              } else if (item.view) {
+                                onSelectMenuItem(item.view);
+                              }
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
+                              ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
+                              : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                              }`}
+                          >
+                            <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
         </div>
 
-      </div>
+        {/* Compact URGENCIA NO PROGRAMADA Card above User Profile (with top border separating from scroll area) */}
+        {!isCollapsed && (
+          <div className="px-3 py-2 border-t border-slate-200 dark:border-[#20222F] bg-[#f8fafc] dark:bg-[#16161E] shrink-0">
+            <div className="bg-white dark:bg-[#1E1F2A] rounded-xl border border-slate-200/90 dark:border-[#2E303E] px-2.5 py-2 shadow-2xs">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                  <span className="text-[10px] font-extrabold text-slate-900 dark:text-white tracking-tight uppercase truncate">
+                    URGENCIA NO PROGRAMADA
+                  </span>
+                </div>
+              </div>
 
-      {/* Bottom Corner User Profile Footer */}
-      <div className="w-full px-3.5 py-3 border-t border-slate-200 bg-[#f8fafc] shrink-0 relative z-20" ref={dropdownRef}>
-        {!isCollapsed ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-[2.5px] rounded-full animate-color-fluctuate shrink-0 shadow-sm">
+              {todayOnCallNames.length > 0 ? (
+                <div className="space-y-0.5">
+                  {todayOnCallNames.map((name, i) => (
+                    <div key={i} className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 leading-tight truncate">
+                      <Stethoscope className="w-3 h-3 text-sky-600 shrink-0" />
+                      <span className="truncate">{formatDoctorName(name)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[10.5px] text-slate-400 italic leading-tight">
+                  Sin llamado registrado hoy
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onOpenCalendar?.()}
+                className="mt-1.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:text-sky-800 underline underline-offset-2 cursor-pointer transition-colors"
+              >
+                <span>Ver todo</span>
+                <ChevronRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Corner User Profile Footer */}
+        <div className="w-full px-3.5 py-3 border-t border-slate-200 bg-[#f8fafc] shrink-0 relative z-20" ref={dropdownRef}>
+          {!isCollapsed ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-[2.5px] rounded-full animate-color-fluctuate shrink-0 shadow-sm">
+                  <div className="p-[2px] rounded-full bg-[#f8fafc]">
+                    {profilePictureUrl ? (
+                      <img
+                        src={profilePictureUrl}
+                        className="w-8 h-8 rounded-full object-cover block"
+                        alt="Avatar"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center uppercase">
+                        {(profileName || loggedInUser?.fullName || 'U').charAt(0)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-col min-w-0 leading-tight">
+                  <span className="text-xs font-bold text-slate-900 truncate">
+                    {getPrefix(loggedInUser?.profession, profileName || loggedInUser?.fullName)}{profileName || loggedInUser?.fullName || 'Usuario'}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                    {loggedInUser?.cesfam === 'CESFAM San Juan' ? 'CESFAM San Juan' : (loggedInUser?.cesfam || '')}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
+                className="p-1 hover:bg-slate-200/60 rounded-md text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+                title="Opciones de cuenta"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center">
+              <button
+                onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
+                className="p-[2.5px] rounded-full animate-color-fluctuate hover:ring-2 hover:ring-sky-500 transition-all cursor-pointer shadow-sm"
+                title="Opciones de cuenta"
+              >
                 <div className="p-[2px] rounded-full bg-[#f8fafc]">
                   {profilePictureUrl ? (
                     <img
@@ -636,155 +762,116 @@ const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
-              <div className="flex flex-col min-w-0 leading-tight">
-                <span className="text-xs font-bold text-slate-900 truncate">
-                  {getPrefix(loggedInUser?.profession, profileName || loggedInUser?.fullName)}{profileName || loggedInUser?.fullName || 'Usuario'}
-                </span>
-                <span className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
-                  {loggedInUser?.cesfam === 'CESFAM San Juan' ? 'CESFAM San Juan' : (loggedInUser?.cesfam || '')}
-                </span>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
-              className="p-1 hover:bg-slate-200/60 rounded-md text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
-              title="Opciones de cuenta"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-center">
-            <button
-              onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
-              className="p-[2.5px] rounded-full animate-color-fluctuate hover:ring-2 hover:ring-sky-500 transition-all cursor-pointer shadow-sm"
-              title="Opciones de cuenta"
-            >
-              <div className="p-[2px] rounded-full bg-[#f8fafc]">
-                {profilePictureUrl ? (
-                  <img
-                    src={profilePictureUrl}
-                    className="w-8 h-8 rounded-full object-cover block"
-                    alt="Avatar"
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center uppercase">
-                    {(profileName || loggedInUser?.fullName || 'U').charAt(0)}
-                  </div>
-                )}
-              </div>
-            </button>
-          </div>
-        )}
-
-        {/* Float Dropdown Menu */}
-        {isProfileDropdownOpen && (
-          <div className={`absolute bottom-full mb-2 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-fadeIn font-semibold text-xs text-slate-700 ${isCollapsed ? 'left-2' : 'left-2'
-            }`}>
-            <button
-              onClick={() => {
-                onEditProfile();
-                setIsProfileDropdownOpen(false);
-              }}
-              className="w-full text-left px-3 py-2 hover:bg-slate-100 hover:text-slate-900 transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              <User className="w-3.5 h-3.5 text-slate-500" />
-              <span>Editar Perfil</span>
-            </button>
-            <div className="border-t border-slate-150 my-1"></div>
-            <button
-              onClick={() => {
-                onLogout();
-                setIsProfileDropdownOpen(false);
-              }}
-              className="w-full text-left px-3 py-2 hover:bg-red-50 text-red-600 hover:text-red-700 transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Cerrar Sesión</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* External Link credentials Modal */}
-      {activeModalData && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[9999] animate-fadeIn font-sans">
-          <div className="bg-white text-slate-800 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-scaleUp">
-
-            {/* Header */}
-            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-              <div className="flex items-center gap-2 text-slate-800">
-                <Globe className="w-5 h-5 text-sky-600" />
-                <h3 className="font-bold text-sm tracking-wide">{activeModalData.title}</h3>
-              </div>
-              <button
-                onClick={() => setActiveModalLink(null)}
-                className="p-1 hover:bg-slate-200 rounded-full text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-              >
-                <X className="w-4.5 h-4.5" />
               </button>
             </div>
+          )}
 
-            {/* Content */}
-            <div className="p-5 space-y-4">
-              <p className="text-xs text-slate-600 leading-normal font-medium">
-                {activeModalData.description}
-              </p>
+          {/* Float Dropdown Menu */}
+          {isProfileDropdownOpen && (
+            <div className={`absolute bottom-full mb-2 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-fadeIn font-semibold text-xs text-slate-700 ${isCollapsed ? 'left-2' : 'left-2'
+              }`}>
+              <button
+                onClick={() => {
+                  onEditProfile();
+                  setIsProfileDropdownOpen(false);
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 hover:text-slate-900 transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <User className="w-3.5 h-3.5 text-slate-500" />
+                <span>Editar Perfil</span>
+              </button>
+              <div className="border-t border-slate-150 my-1"></div>
+              <button
+                onClick={() => {
+                  onLogout();
+                  setIsProfileDropdownOpen(false);
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-red-50 text-red-600 hover:text-red-700 transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Cerrar Sesión</span>
+              </button>
+            </div>
+          )}
+        </div>
 
-              <div className="space-y-3.5">
-                {/* Usuario */}
-                <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
-                  <span className="text-slate-600 font-semibold">USUARIO: <code className="ml-1 text-slate-800 bg-slate-200 px-1.5 py-0.5 rounded font-mono font-bold lowercase">{activeModalData.user}</code></span>
-                  <button
-                    onClick={() => copyToClipboard(activeModalData.user, 'user')}
-                    className="p-1 hover:bg-slate-200 text-slate-500 hover:text-sky-600 rounded transition-colors cursor-pointer"
-                    title="Copiar usuario"
-                  >
-                    {copiedField === 'user' ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                  </button>
+        {/* External Link credentials Modal */}
+        {activeModalData && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[9999] animate-fadeIn font-sans">
+            <div className="bg-white text-slate-800 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-scaleUp">
+
+              {/* Header */}
+              <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                <div className="flex items-center gap-2 text-slate-800">
+                  <Globe className="w-5 h-5 text-sky-600" />
+                  <h3 className="font-bold text-sm tracking-wide">{activeModalData.title}</h3>
                 </div>
-
-                {/* Contraseña */}
-                <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
-                  <span className="text-slate-600 font-semibold">CONTRASEÑA: <code className="ml-1 text-slate-800 bg-slate-200 px-1.5 py-0.5 rounded font-mono font-bold lowercase">{activeModalData.pass}</code></span>
-                  <button
-                    onClick={() => copyToClipboard(activeModalData.pass, 'pass')}
-                    className="p-1 hover:bg-slate-200 text-slate-500 hover:text-sky-600 rounded transition-colors cursor-pointer"
-                    title="Copiar contraseña"
-                  >
-                    {copiedField === 'pass' ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex gap-3 pt-2">
                 <button
                   onClick={() => setActiveModalLink(null)}
-                  className="flex-1 py-2 px-4 border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer text-center"
+                  className="p-1 hover:bg-slate-200 rounded-full text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
                 >
-                  Cerrar
+                  <X className="w-4.5 h-4.5" />
                 </button>
-                <a
-                  href={activeModalData.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 py-2 px-4 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5 shadow"
-                >
-                  <span>Abrir enlace</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
               </div>
+
+              {/* Content */}
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-slate-600 leading-normal font-medium">
+                  {activeModalData.description}
+                </p>
+
+                <div className="space-y-3.5">
+                  {/* Usuario */}
+                  <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
+                    <span className="text-slate-600 font-semibold">USUARIO: <code className="ml-1 text-slate-800 bg-slate-200 px-1.5 py-0.5 rounded font-mono font-bold lowercase">{activeModalData.user}</code></span>
+                    <button
+                      onClick={() => copyToClipboard(activeModalData.user, 'user')}
+                      className="p-1 hover:bg-slate-200 text-slate-500 hover:text-sky-600 rounded transition-colors cursor-pointer"
+                      title="Copiar usuario"
+                    >
+                      {copiedField === 'user' ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  {/* Contraseña */}
+                  <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
+                    <span className="text-slate-600 font-semibold">CONTRASEÑA: <code className="ml-1 text-slate-800 bg-slate-200 px-1.5 py-0.5 rounded font-mono font-bold lowercase">{activeModalData.pass}</code></span>
+                    <button
+                      onClick={() => copyToClipboard(activeModalData.pass, 'pass')}
+                      className="p-1 hover:bg-slate-200 text-slate-500 hover:text-sky-600 rounded transition-colors cursor-pointer"
+                      title="Copiar contraseña"
+                    >
+                      {copiedField === 'pass' ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex gap-3 pt-2">
+                  <button
+                    onClick={() => setActiveModalLink(null)}
+                    className="flex-1 py-2 px-4 border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer text-center"
+                  >
+                    Cerrar
+                  </button>
+                  <a
+                    href={activeModalData.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-4 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5 shadow"
+                  >
+                    <span>Abrir enlace</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
             </div>
-
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Custom Scrollbar Styles */}
-      <style>{`
+        {/* Custom Scrollbar Styles */}
+        <style>{`
         .custom-scrollbar::-webkit-scrollbar { width: 5px; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 4px; }
         .custom-scrollbar::-webkit-scrollbar-track { background-color: transparent; }
@@ -804,7 +891,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         }
       `}</style>
 
-    </aside>
+      </aside>
       {/* Mobile Drawer (sliding from left) for smartphones / vertical orientation */}
       {isMobileDrawerOpen && (
         <div className="fixed inset-0 z-[999] md:hidden flex justify-start">
@@ -815,7 +902,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           />
 
           {/* Drawer Panel */}
-          <div 
+          <div
             className="relative w-[85%] max-w-[340px] h-full bg-[#f8fafc] text-slate-800 shadow-2xl flex flex-col z-10 animate-slideInLeft border-r border-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
@@ -862,11 +949,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                     onSelectMenuItem('menu');
                     onCloseMobileDrawer?.();
                   }}
-                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${
-                    currentView === 'menu'
-                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
+                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${currentView === 'menu'
+                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
                 >
                   <Home className="w-4 h-4 shrink-0" />
                   <span className="text-left">Inicio</span>
@@ -877,11 +963,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                     onSelectMenuItem('chat');
                     onCloseMobileDrawer?.();
                   }}
-                  className={`w-full flex items-center justify-between text-left px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${
-                    currentView === 'chat'
-                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
+                  className={`w-full flex items-center justify-between text-left px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${currentView === 'chat'
+                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
                 >
                   <div className="flex items-center justify-start text-left gap-3 min-w-0">
                     <MessageSquare className="w-4 h-4 shrink-0 text-sky-600" />
@@ -894,14 +979,27 @@ const Sidebar: React.FC<SidebarProps> = ({
 
                 <button
                   onClick={() => {
+                    onSelectMenuItem('dashboard');
+                    onCloseMobileDrawer?.();
+                  }}
+                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${currentView === 'dashboard'
+                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
+                >
+                  <LayoutDashboard className="w-4 h-4 shrink-0" />
+                  <span className="text-left">Dashboard</span>
+                </button>
+
+                <button
+                  onClick={() => {
                     onSelectMenuItem('misPacientes');
                     onCloseMobileDrawer?.();
                   }}
-                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${
-                    currentView === 'misPacientes'
-                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
+                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${currentView === 'misPacientes'
+                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
                 >
                   <Users className="w-4 h-4 shrink-0" />
                   <span className="text-left">Mis Pacientes</span>
@@ -912,11 +1010,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                     onSelectMenuItem('sapu');
                     onCloseMobileDrawer?.();
                   }}
-                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${
-                    currentView === 'sapu'
-                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
+                  className={`w-full flex items-center justify-start text-left gap-3 px-3 py-2.5 rounded-xl font-bold text-xs tracking-tight transition-all cursor-pointer ${currentView === 'sapu'
+                    ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200/60'
+                    }`}
                 >
                   <Hospital className="w-4 h-4 shrink-0" />
                   <span className="text-left">Portal Clínico SAPU</span>
@@ -977,11 +1074,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                                           onCloseMobileDrawer?.();
                                         }
                                       }}
-                                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                                        isSelectedItem
-                                          ? 'bg-sky-600 text-white font-bold shadow-xs'
-                                          : 'text-slate-600 hover:bg-slate-200/60'
-                                      }`}
+                                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${isSelectedItem
+                                        ? 'bg-sky-600 text-white font-bold shadow-xs'
+                                        : 'text-slate-600 hover:bg-slate-200/60'
+                                        }`}
                                     >
                                       <div className="flex items-center gap-2 min-w-0">
                                         <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
@@ -1023,11 +1119,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                                     onCloseMobileDrawer?.();
                                   }
                                 }}
-                                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                                  isSelectedItem
-                                    ? 'bg-sky-600 text-white font-bold shadow-xs'
-                                    : 'text-slate-600 hover:bg-slate-200/60'
-                                }`}
+                                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${isSelectedItem
+                                  ? 'bg-sky-600 text-white font-bold shadow-xs'
+                                  : 'text-slate-600 hover:bg-slate-200/60'
+                                  }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />

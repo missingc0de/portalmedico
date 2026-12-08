@@ -51,7 +51,7 @@ const AutoExpandingTextArea: React.FC<{
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         rows={1}
-        className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px] text-sm"
+        className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px] font-sans text-sm leading-normal"
       />
     </div>
   );
@@ -734,6 +734,13 @@ const FichaControlSalaEra: React.FC<FichaControlSalaEraProps> = ({ onBackToMenu,
                     <AutoExpandingTextArea label="Historia actual" id="historiaActual" name="historiaActual" value={formData.historiaActual} onChange={handleChange as any} />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 mt-2">
                         {sintomasConfig.map(renderCheckboxField)}
+                    </div>
+                </section>
+
+                <section id="sec-desencadenantes-era" className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
+                    <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Desencadenantes Ambientales</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+                        {desencadenantesAmbientalesConfig.map(renderCheckboxField)}
                     </div>
                 </section>
 

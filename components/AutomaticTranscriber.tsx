@@ -103,9 +103,10 @@ interface AutomaticTranscriberProps {
   loggedInUser?: { fullName: string; profession: string } | null;
   profilePictureUrl?: string;
   profileName?: string;
+  splitCards?: boolean;
 }
 
-const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUser, profileName }) => {
+const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUser, profileName, splitCards = false }) => {
   const currentDayKey = getTodayDateStr();
 
   // Pestaña activa del Cuadro de Honor: 'hoy' | 'ranking' | 'historico'
@@ -554,6 +555,266 @@ const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUse
       recordGameResult(true, mistakes, timeMs);
     }
   };
+
+  if (splitCards) {
+    return (
+      <div className="bg-white dark:bg-[#1A1B26] rounded-2xl border-2 border-slate-700 dark:border-slate-500 shadow-xs relative overflow-hidden w-full h-full min-h-[237px] min-w-0">
+        {showFloatingSuccess && (
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 px-3 py-1 bg-emerald-600 text-white rounded-lg shadow-lg font-bold text-[11px] flex items-center gap-1.5 animate-bounce whitespace-nowrap">
+            <span>🎉</span>
+            <span>{successMessage}</span>
+          </div>
+        )}
+
+        {/* Al completar: muestra el Ranking dentro del mismo bloque del Sudoku */}
+        {isCompleted && (
+          <div className="absolute inset-0 bg-white dark:bg-[#1A1B26] z-40 flex flex-col p-3 overflow-hidden animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200 dark:border-[#2E303E] shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm">🏆</span>
+                <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 truncate">
+                  +{lastGameResult?.totalScore ?? (mistakes === 0 ? 150 : mistakes === 1 ? 100 : 50)} pts
+                </span>
+                {finalTimeMs !== null && (
+                  <span className="text-[10.5px] font-mono font-bold text-slate-500 dark:text-slate-300 shrink-0">
+                    • ⏱ {formatTime(finalTimeMs)}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={startNewGame}
+                className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white font-extrabold text-[10px] cursor-pointer shrink-0"
+              >
+                🔄 Nuevo
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-[#1E1F2A] p-0.5 rounded-lg border border-slate-200/70 dark:border-[#2E303E] text-[10px] mb-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLeaderboardTab('hoy')}
+                className={`py-0.5 rounded font-bold transition-all cursor-pointer text-center ${
+                  leaderboardTab === 'hoy' ? 'bg-white dark:bg-[#16161E] text-sky-700 dark:text-sky-400 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Hoy
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaderboardTab('ranking')}
+                className={`py-0.5 rounded font-bold transition-all cursor-pointer text-center ${
+                  leaderboardTab === 'ranking' ? 'bg-white dark:bg-[#16161E] text-sky-700 dark:text-sky-400 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Ranking
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaderboardTab('historico')}
+                className={`py-0.5 rounded font-bold transition-all cursor-pointer text-center ${
+                  leaderboardTab === 'historico' ? 'bg-white dark:bg-[#16161E] text-sky-700 dark:text-sky-400 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Histórico
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5">
+              {leaderboardTab === 'hoy' && (
+                todaysGames.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-center text-slate-400 text-[11px]">
+                    Sin partidas hoy.
+                  </div>
+                ) : (
+                  todaysGames.map((game, idx) => (
+                    <div
+                      key={game.id || idx}
+                      className={`px-2 py-1 rounded-lg flex items-center justify-between text-xs border ${
+                        idx === 0 && game.isSuccess
+                          ? 'bg-amber-50/70 border-amber-200/90'
+                          : !game.isSuccess
+                          ? 'bg-red-50/50 border-red-200/80'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-hidden">
+                        <span className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0 && game.isSuccess
+                            ? 'bg-amber-400 text-amber-950'
+                            : idx === 1 && game.isSuccess
+                            ? 'bg-slate-300 text-slate-800'
+                            : !game.isSuccess
+                            ? 'bg-red-200 text-red-800'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-semibold text-slate-800 truncate text-[10.5px] leading-tight">
+                            {game.name} {game.isBestTime ? '🥇' : ''}
+                          </span>
+                          <span className="text-[9px] text-slate-400 truncate">
+                            ⏱ {formatTime(game.timeMs)} • {game.isSuccess ? (game.mistakesCount === 0 ? '0 err' : `${game.mistakesCount} err`) : 'Cerrado'}
+                          </span>
+                        </div>
+                      </div>
+                      <span className={`px-1.5 py-0.5 font-black text-[9.5px] rounded-md border shrink-0 ${
+                        game.totalScore >= 0
+                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                          : 'bg-red-50 text-red-700 border-red-300'
+                      }`}>
+                        {game.totalScore >= 0 ? `+${game.totalScore}` : game.totalScore}
+                      </span>
+                    </div>
+                  ))
+                )
+              )}
+
+              {leaderboardTab === 'ranking' && (
+                monthlyRanking.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-center text-slate-400 text-[11px]">
+                    Sin puntajes este mes.
+                  </div>
+                ) : (
+                  monthlyRanking.map((user, idx) => (
+                    <div
+                      key={idx}
+                      className={`px-2 py-1 rounded-lg flex items-center justify-between text-xs border ${
+                        idx === 0
+                          ? 'bg-amber-50/70 border-amber-200/90'
+                          : idx === 1
+                          ? 'bg-slate-100/70 border-slate-200'
+                          : idx === 2
+                          ? 'bg-orange-50/70 border-orange-200/80'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-hidden">
+                        <span className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0 ? 'bg-amber-400 text-amber-950' : idx === 1 ? 'bg-slate-300 text-slate-800' : idx === 2 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate text-[10.5px]">
+                          {user.name} {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : ''}
+                        </span>
+                      </div>
+                      <span className={`px-1.5 py-0.5 font-black text-[9.5px] rounded-md border shrink-0 ${
+                        user.totalScore >= 0 ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-red-50 text-red-700 border-red-300'
+                      }`}>
+                        ⭐ {user.totalScore}
+                      </span>
+                    </div>
+                  ))
+                )
+              )}
+
+              {leaderboardTab === 'historico' && (
+                allTimeRanking.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-center text-slate-400 text-[11px]">
+                    Sin registros históricos.
+                  </div>
+                ) : (
+                  allTimeRanking.map((user, idx) => (
+                    <div
+                      key={idx}
+                      className={`px-2 py-1 rounded-lg flex items-center justify-between text-xs border ${
+                        idx === 0
+                          ? 'bg-amber-50/70 border-amber-200/90'
+                          : idx === 1
+                          ? 'bg-slate-100/70 border-slate-200'
+                          : idx === 2
+                          ? 'bg-orange-50/70 border-orange-200/80'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-hidden">
+                        <span className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0 ? 'bg-amber-400 text-amber-950' : idx === 1 ? 'bg-slate-300 text-slate-800' : idx === 2 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate text-[10.5px]">
+                          {user.name} {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : ''}
+                        </span>
+                      </div>
+                      <span className={`px-1.5 py-0.5 font-black text-[9.5px] rounded-md border shrink-0 ${
+                        user.totalScore >= 0 ? 'bg-amber-100 text-amber-950 border-amber-300' : 'bg-red-50 text-red-700 border-red-300'
+                      }`}>
+                        ⭐ {user.totalScore}
+                      </span>
+                    </div>
+                  ))
+                )
+              )}
+            </div>
+          </div>
+        )}
+
+        {isGameOver && (
+          <div className="absolute inset-0 bg-slate-900/75 backdrop-blur-xs z-40 flex flex-col items-center justify-center p-3 text-center text-white space-y-1.5 animate-fadeIn">
+            <span className="text-2xl">❌</span>
+            <h3 className="text-sm font-extrabold text-red-400">¡3 Errores!</h3>
+            <span className="text-xs font-black text-red-300">-50 pts</span>
+            <button
+              type="button"
+              onClick={startNewGame}
+              className="mt-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-red-500 to-amber-500 text-white font-extrabold text-xs cursor-pointer"
+            >
+              🔄 Jugar nuevo Sudoku
+            </button>
+          </div>
+        )}
+
+        {/* Sombreado leve antes de iniciar (sin difuminar) */}
+        {!isStarted && !isCompleted && !isGameOver && (
+          <div className="absolute inset-0 bg-slate-900/25 z-40 flex flex-col items-center justify-center p-3 text-center animate-fadeIn">
+            <button
+              id="sudoku-start-button"
+              type="button"
+              onClick={handleStart}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white font-extrabold text-xs shadow-lg ring-2 ring-white/80 transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1.5"
+            >
+              <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+              Iniciar Sudoku
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-9 grid-rows-9 gap-[1px] bg-slate-300 w-full h-full p-0">
+          {board.map((row, r) =>
+            row.map((val, c) => {
+              const isOriginal = activePuzzle[r][c] !== 0;
+              const isSelected = selectedCell?.[0] === r && selectedCell?.[1] === c;
+              const isMatchHighlight = val !== 0 && val === highlightedNum;
+              const isBorderRight = (c + 1) % 3 === 0 && c < 8;
+              const isBorderBottom = (r + 1) % 3 === 0 && r < 8;
+
+              return (
+                <button
+                  key={`${r}-${c}`}
+                  disabled={isGameOver || isCompleted || !isStarted}
+                  onClick={() => handleCellClick(r, c)}
+                  className={`flex items-center justify-center font-sans font-bold text-sm sm:text-base transition-colors p-0 m-0 w-full h-full leading-none select-none ${
+                    isMatchHighlight
+                      ? 'bg-amber-300 text-amber-950 shadow-inner'
+                      : isOriginal
+                      ? 'bg-slate-100 text-slate-800'
+                      : 'bg-white text-sky-600'
+                  } ${isSelected ? 'ring-2 ring-sky-500 ring-inset z-10 bg-sky-50' : 'hover:bg-slate-50'} ${
+                    isBorderRight ? 'border-r-2 border-r-slate-700' : ''
+                  } ${isBorderBottom ? 'border-b-2 border-b-slate-700' : ''}`}
+                >
+                  {val !== 0 ? val : ''}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex flex-col gap-3 relative">

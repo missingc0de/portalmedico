@@ -498,7 +498,7 @@ const AutoExpandingTextArea: React.FC<{
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         rows={1}
-        className="w-full px-4 py-2 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px]"
+        className="w-full px-4 py-2 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px] font-sans text-sm leading-normal"
       />
     </div>
   );
@@ -660,6 +660,8 @@ const duplaProfesionalOptions = [
   { value: 'TENS', label: 'TENS' },
   { value: 'Químico farmacéutico/a', label: 'Químico farmacéutico/a' },
   { value: 'Asistente social', label: 'Asistente social' },
+  { value: 'Odontólogo/a', label: 'Odontólogo/a' },
+  { value: 'Médico', label: 'Médico' },
 ];
 
 const cicloVitalFamiliarOptions = [
@@ -2209,12 +2211,7 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
   };
 
   const handleSelectDuplaUser = (user: User) => {
-    let professionLabel = professionLabels[user.profession] || user.profession;
-    if (user.profession === 'psicologia') {
-      professionLabel = (user.electronicSignature?.includes('Psicólogo') || user.fullName.toUpperCase().includes('LUIS')) ? 'Psicólogo' : 'Psicóloga';
-    } else if (user.profession === 'enfermeria') {
-      professionLabel = user.electronicSignature?.includes('Enfermero') ? 'Enfermero' : 'Enfermera';
-    }
+    const professionLabel = professionLabels[user.profession] || '';
     setFormData(prev => ({
       ...prev,
       duplaProfesionalOtro: professionLabel,

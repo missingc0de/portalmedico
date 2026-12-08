@@ -1,112 +1,116 @@
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { getChileDate, getChileYMD, getChileDDMMYYYY, getChileDateTime } from './services/dateService';
 import ErrorBoundary from './components/ErrorBoundary';
 import { doc, onSnapshot, setDoc, collection, query, orderBy, serverTimestamp } from 'firebase/firestore';
 import { db } from './services/firebase';
 import MainMenu from './components/MainMenu';
 import Sidebar from './components/Sidebar';
-import ConstanciaAtencionForm from './components/ConstanciaAtencionForm';
-import OrdenExamenRadiologicoForm from './components/OrdenExamenRadiologicoForm';
-import CertificadoEscolarForm from './components/CertificadoEscolarForm';
-import DerivacionesPscvForm from './components/DerivacionesPscvForm';
-import OrdenLaboratorioForm from './components/OrdenLaboratorioForm';
-import RecetaMedicaForm from './components/RecetaMedicaForm';
-import CertificadoMedicoForm from './components/CertificadoMedicoForm';
-import { CertificadoMedicoWindow } from './components/CertificadoMedicoWindow';
-import { RecetaMedicaWindow } from './components/RecetaMedicaWindow';
-import { OrdenLaboratorioWindow } from './components/OrdenLaboratorioWindow';
-import { OrdenImagenologiaWindow } from './components/OrdenImagenologiaWindow';
-import { FichaFirmarGesWindow } from './components/FichaFirmarGesWindow';
-import { PautasAlimentariasWindow } from './components/PautasAlimentariasWindow';
-import { GoogleDriveMacroWindow, GoogleDriveWhiteIcon, openGoogleDriveMacroFloating } from './components/GoogleDriveMacroWindow';
-import OnCallCalendar from './components/OnCallCalendar';
 import MainMenuDashboard from './components/MainMenuDashboard';
 import LoginForm from './components/LoginForm';
-import UnderConstruction from './components/UnderConstruction';
-import FichaControlHipotiroidismo from './components/FichaControlHipotiroidismo';
-import FichaPreingresoEcicep from './components/FichaPreingresoEcicep';
-import { FichaIngresoEcicep } from './components/FichaIngresoEcicep';
-import { FichaIngresoPadds } from './components/FichaIngresoPadds';
-import FichaControlPadds from './components/FichaControlPadds';
-import FichaControlEcicepNuevo from './components/FichaControlEcicepNuevo';
-import FichaSeguimientoEcicep from './components/FichaSeguimientoEcicep';
-import FichaControlSalaEra from './components/FichaControlSalaEra';
 import { LeftIndex } from './components/LeftIndex';
-import FichaControlSalaIra from './components/FichaControlSalaIra';
-import FichaControlNinoSano from './components/FichaControlNinoSano';
-import FichaControlCardiovascular from './components/FichaControlCardiovascular';
-import FichaControlAdultoMayor from './components/FichaControlAdultoMayor';
-import FichaControlNinoSano1Mes from './components/FichaControlNinoSano1Mes';
-import FichaControlNinoSano3Mes from './components/FichaControlNinoSano3Mes';
-import FichaControlNinoSano6Anos from './components/FichaControlNinoSano6Anos';
-import FichaControlNinoSanoRN from './components/fichaControlNinoSanoRN';
-import FichaControlNinoSano2Meses from './components/fichaControlNinoSano2Meses';
-import FichaControlNinoSano4Meses from './components/fichaControlNinoSano4Meses';
-import ConsultaNutricional5Meses from './components/consultaNutricional5Meses';
-import FichaControlNinoSano6Meses from './components/fichaControlNinoSano6Meses';
-import FichaControlNinoSano8Meses from './components/fichaControlNinoSano8Meses';
-import FichaControlNinoSano12Meses from './components/fichaControlNinoSano12Meses';
-import FichaControlNinoSano18Meses from './components/fichaControlNinoSano18Meses';
-import FichaControlNinoSano2Anos from './components/fichaControlNinoSano2Anos';
-import FichaControlNinoSano3Anos from './components/fichaControlNinoSano3Anos';
-import ConsultaNutricional3Anos6Meses from './components/consultaNutricional3Anos6Meses';
-import FichaControlNinoSano4Anos from './components/fichaControlNinoSano4Anos';
-import FichaControlNinoSano5Anos from './components/fichaControlNinoSano5Anos';
-import FichaControlNinoSano7Anos from './components/fichaControlNinoSano7Anos';
-import FichaControlNinoSano8Anos from './components/fichaControlNinoSano8Anos';
-import FichaControlNinoSano9Anos from './components/fichaControlNinoSano9Anos';
-import FichaMorbilidad from './components/FichaMorbilidad';
-import FichaControlPscv from './components/FichaControlPscv';
-import FichaIngresoSm from './components/FichaIngresoSm';
-import FichaControlSm from './components/FichaControlSm';
-import FichaConsultaPasmi from './components/FichaConsultaPasmi';
-import FichaConsultoria from './components/FichaConsultoria';
-import FichaControlEpilepsia from './components/FichaControlEpilepsia';
-import { FichaControlArtrosis } from './components/FichaControlArtrosis';
-import FichaFondoOjo from './components/FichaFondoOjo';
-import FichaGrupalDiabetes from './components/FichaGrupalDiabetes';
-import IngresoDemenciasForm from './components/IngresoDemenciasForm';
-import FichaControlDemencias from './components/FichaControlDemencias';
-import FichaVisitaDomiciliaria from './components/FichaVisitaDomiciliaria';
-import UserProfileModal from './components/UserProfileModal';
-import PhoneDirectoryModal from './components/PhoneDirectoryModal';
-import UrgenciasModal from './components/UrgenciasModal';
-import GrupalDiabetesManager from './components/GrupalDiabetesManager';
-import { CalculoLechesForm } from './components/CalculoLechesForm';
-import CurvasCrecimiento from './components/CurvasCrecimiento';
-import DosisPediatria from './components/DosisPediatria';
-import ArsenalFarmacologicoScreen from './components/ArsenalFarmacologicoScreen';
-import BuscadorExamenesLab from './components/BuscadorExamenesLab';
-import TablaComposicionAlimentos from './components/TablaComposicionAlimentos';
-import FichaFirmarGes from './components/FichaFirmarGes';
-import MisPacientes from './components/MisPacientes';
-import { SapuMenu } from './components/SapuMenu';
+import { GoogleDriveWhiteIcon, openGoogleDriveMacroFloating } from './components/GoogleDriveMacroWindow';
 import { patientStore, PatientRecord } from './services/patientStore';
 import { onCallScheduleData, specialEventsData } from './data/onCallScheduleData';
 import { users as initialUsers } from './data/userData';
 import { subscribeToCloudUsers } from './services/userService';
 import { subscribeToCalendarEvents } from './services/eventsService';
 import { View, User, CertificateType, Profession, CESFAM, Sector, SpecialEvent } from './types';
-import Bitacora from './components/Bitacora';
-import AutomaticTranscriber from './components/AutomaticTranscriber';
 import { TabNavBar, ComunidadFeed, PerfilFeed, ComunidadView } from './components/SocialFeed';
-import { RemWindow } from './components/RemWindow';
-import EmailGenerator from './components/EmailGenerator';
 import { ChatLocal, LinkedInDefaultAvatar } from './components/ChatLocal';
 import ContextMenu from './components/ContextMenu';
-import { DriveEcicepWindow } from './components/DriveEcicepWindow';
-import { NotesWindow } from './components/NotesWindow';
-import { CalculatorWindow } from './components/CalculatorWindow';
 import { LoginToast } from './components/LoginToast';
 import { Home, Users, MessageSquare, Hospital, Menu, ChevronLeft, ClipboardList, BookOpen, Settings, Copy, CloudUpload, Trash2, X, Drumstick, Camera, Video } from 'lucide-react';
 import { App as CapApp } from '@capacitor/app';
-import FichasCatalog from './components/FichasCatalog';
-import AppSettingsView from './components/AppSettingsView';
-import { OtoscopioWindow } from './components/OtoscopioWindow';
 import { initNotificationChannels, requestNotificationPermission, showChatMessageNotification, showUserConnectNotification, isPhoneDevice } from './services/notificationService';
 import { soundService } from './services/soundService';
 import { listenAndConsumePcTransfers } from './services/pcTransferService';
+
+// Lazy-loaded clinical forms, tools & auxiliary windows (loaded on demand to keep initial startup fast & light)
+const ConstanciaAtencionForm = lazy(() => import('./components/ConstanciaAtencionForm'));
+const OrdenExamenRadiologicoForm = lazy(() => import('./components/OrdenExamenRadiologicoForm'));
+const CertificadoEscolarForm = lazy(() => import('./components/CertificadoEscolarForm'));
+const DerivacionesPscvForm = lazy(() => import('./components/DerivacionesPscvForm'));
+const OrdenLaboratorioForm = lazy(() => import('./components/OrdenLaboratorioForm'));
+const RecetaMedicaForm = lazy(() => import('./components/RecetaMedicaForm'));
+const CertificadoMedicoForm = lazy(() => import('./components/CertificadoMedicoForm'));
+const CertificadoMedicoWindow = lazy(() => import('./components/CertificadoMedicoWindow').then(m => ({ default: m.CertificadoMedicoWindow })));
+const RecetaMedicaWindow = lazy(() => import('./components/RecetaMedicaWindow').then(m => ({ default: m.RecetaMedicaWindow })));
+const OrdenLaboratorioWindow = lazy(() => import('./components/OrdenLaboratorioWindow').then(m => ({ default: m.OrdenLaboratorioWindow })));
+const OrdenImagenologiaWindow = lazy(() => import('./components/OrdenImagenologiaWindow').then(m => ({ default: m.OrdenImagenologiaWindow })));
+const FichaFirmarGesWindow = lazy(() => import('./components/FichaFirmarGesWindow').then(m => ({ default: m.FichaFirmarGesWindow })));
+const PautasAlimentariasWindow = lazy(() => import('./components/PautasAlimentariasWindow').then(m => ({ default: m.PautasAlimentariasWindow })));
+const GoogleDriveMacroWindow = lazy(() => import('./components/GoogleDriveMacroWindow').then(m => ({ default: m.GoogleDriveMacroWindow })));
+const OnCallCalendar = lazy(() => import('./components/OnCallCalendar'));
+const UnderConstruction = lazy(() => import('./components/UnderConstruction'));
+const FichaControlHipotiroidismo = lazy(() => import('./components/FichaControlHipotiroidismo'));
+const FichaPreingresoEcicep = lazy(() => import('./components/FichaPreingresoEcicep'));
+const FichaIngresoEcicep = lazy(() => import('./components/FichaIngresoEcicep').then(m => ({ default: m.FichaIngresoEcicep })));
+const FichaIngresoPadds = lazy(() => import('./components/FichaIngresoPadds').then(m => ({ default: m.FichaIngresoPadds })));
+const FichaControlPadds = lazy(() => import('./components/FichaControlPadds'));
+const FichaControlEcicepNuevo = lazy(() => import('./components/FichaControlEcicepNuevo'));
+const FichaSeguimientoEcicep = lazy(() => import('./components/FichaSeguimientoEcicep'));
+const FichaControlSalaEra = lazy(() => import('./components/FichaControlSalaEra'));
+const FichaControlSalaIra = lazy(() => import('./components/FichaControlSalaIra'));
+const FichaControlNinoSano = lazy(() => import('./components/FichaControlNinoSano'));
+const FichaControlCardiovascular = lazy(() => import('./components/FichaControlCardiovascular'));
+const FichaControlAdultoMayor = lazy(() => import('./components/FichaControlAdultoMayor'));
+const FichaControlNinoSano1Mes = lazy(() => import('./components/FichaControlNinoSano1Mes'));
+const FichaControlNinoSano3Mes = lazy(() => import('./components/FichaControlNinoSano3Mes'));
+const FichaControlNinoSano6Anos = lazy(() => import('./components/FichaControlNinoSano6Anos'));
+const FichaControlNinoSanoRN = lazy(() => import('./components/fichaControlNinoSanoRN'));
+const FichaControlNinoSano2Meses = lazy(() => import('./components/fichaControlNinoSano2Meses'));
+const FichaControlNinoSano4Meses = lazy(() => import('./components/fichaControlNinoSano4Meses'));
+const ConsultaNutricional5Meses = lazy(() => import('./components/consultaNutricional5Meses'));
+const FichaControlNinoSano6Meses = lazy(() => import('./components/fichaControlNinoSano6Meses'));
+const FichaControlNinoSano8Meses = lazy(() => import('./components/fichaControlNinoSano8Meses'));
+const FichaControlNinoSano12Meses = lazy(() => import('./components/fichaControlNinoSano12Meses'));
+const FichaControlNinoSano18Meses = lazy(() => import('./components/fichaControlNinoSano18Meses'));
+const FichaControlNinoSano2Anos = lazy(() => import('./components/fichaControlNinoSano2Anos'));
+const FichaControlNinoSano3Anos = lazy(() => import('./components/fichaControlNinoSano3Anos'));
+const ConsultaNutricional3Anos6Meses = lazy(() => import('./components/consultaNutricional3Anos6Meses'));
+const FichaControlNinoSano4Anos = lazy(() => import('./components/fichaControlNinoSano4Anos'));
+const FichaControlNinoSano5Anos = lazy(() => import('./components/fichaControlNinoSano5Anos'));
+const FichaControlNinoSano7Anos = lazy(() => import('./components/fichaControlNinoSano7Anos'));
+const FichaControlNinoSano8Anos = lazy(() => import('./components/fichaControlNinoSano8Anos'));
+const FichaControlNinoSano9Anos = lazy(() => import('./components/fichaControlNinoSano9Anos'));
+const FichaMorbilidad = lazy(() => import('./components/FichaMorbilidad'));
+const FichaControlPscv = lazy(() => import('./components/FichaControlPscv'));
+const FichaIngresoSm = lazy(() => import('./components/FichaIngresoSm'));
+const FichaControlSm = lazy(() => import('./components/FichaControlSm'));
+const FichaConsultaPasmi = lazy(() => import('./components/FichaConsultaPasmi'));
+const FichaConsultoria = lazy(() => import('./components/FichaConsultoria'));
+const FichaControlEpilepsia = lazy(() => import('./components/FichaControlEpilepsia'));
+const FichaControlArtrosis = lazy(() => import('./components/FichaControlArtrosis').then(m => ({ default: m.FichaControlArtrosis })));
+const FichaFondoOjo = lazy(() => import('./components/FichaFondoOjo'));
+const FichaGrupalDiabetes = lazy(() => import('./components/FichaGrupalDiabetes'));
+const IngresoDemenciasForm = lazy(() => import('./components/IngresoDemenciasForm'));
+const FichaControlDemencias = lazy(() => import('./components/FichaControlDemencias'));
+const FichaVisitaDomiciliaria = lazy(() => import('./components/FichaVisitaDomiciliaria'));
+const UserProfileModal = lazy(() => import('./components/UserProfileModal'));
+const PhoneDirectoryModal = lazy(() => import('./components/PhoneDirectoryModal'));
+const UrgenciasModal = lazy(() => import('./components/UrgenciasModal'));
+const GrupalDiabetesManager = lazy(() => import('./components/GrupalDiabetesManager'));
+const CalculoLechesForm = lazy(() => import('./components/CalculoLechesForm').then(m => ({ default: m.CalculoLechesForm })));
+const CurvasCrecimiento = lazy(() => import('./components/CurvasCrecimiento'));
+const DosisPediatria = lazy(() => import('./components/DosisPediatria'));
+const ArsenalFarmacologicoScreen = lazy(() => import('./components/ArsenalFarmacologicoScreen'));
+const BuscadorExamenesLab = lazy(() => import('./components/BuscadorExamenesLab'));
+const TablaComposicionAlimentos = lazy(() => import('./components/TablaComposicionAlimentos'));
+const FichaFirmarGes = lazy(() => import('./components/FichaFirmarGes'));
+const MisPacientes = lazy(() => import('./components/MisPacientes'));
+const SapuMenu = lazy(() => import('./components/SapuMenu').then(m => ({ default: m.SapuMenu })));
+const Bitacora = lazy(() => import('./components/Bitacora'));
+const AutomaticTranscriber = lazy(() => import('./components/AutomaticTranscriber'));
+const RemWindow = lazy(() => import('./components/RemWindow').then(m => ({ default: m.RemWindow })));
+const EmailGenerator = lazy(() => import('./components/EmailGenerator'));
+const DriveEcicepWindow = lazy(() => import('./components/DriveEcicepWindow').then(m => ({ default: m.DriveEcicepWindow })));
+const NotesWindow = lazy(() => import('./components/NotesWindow').then(m => ({ default: m.NotesWindow })));
+const CalculatorWindow = lazy(() => import('./components/CalculatorWindow').then(m => ({ default: m.CalculatorWindow })));
+const FichasCatalog = lazy(() => import('./components/FichasCatalog'));
+const AppSettingsView = lazy(() => import('./components/AppSettingsView'));
+const DashboardView = lazy(() => import('./components/DashboardView'));
+const OtoscopioWindow = lazy(() => import('./components/OtoscopioWindow').then(m => ({ default: m.OtoscopioWindow })));
 
 const MaskedDateInput: React.FC<{ value: string; onChange: (val: string) => void; className?: string }> = ({ value, onChange, className }) => {
   const [localValue, setLocalValue] = useState(value || '');
@@ -745,8 +749,58 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.4.36';
+  const APP_VERSION = '1.4.37';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
+  const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
+    () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
+  );
+  const [isWindowMaximized, setIsWindowMaximized] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onPywebviewReady = () => setIsDesktopFrameless(true);
+    if ((window as any).pywebview) {
+      setIsDesktopFrameless(true);
+    }
+    window.addEventListener('pywebviewready', onPywebviewReady);
+    return () => window.removeEventListener('pywebviewready', onPywebviewReady);
+  }, []);
+
+  const handleStartWindowDrag = useCallback((e: React.MouseEvent) => {
+    if (!isDesktopFrameless || e.button !== 0 || e.detail > 1) return;
+    e.preventDefault();
+    try {
+      (window as any).pywebview?.api?.start_window_drag?.();
+    } catch {}
+  }, [isDesktopFrameless]);
+
+  const handleMinimizeWindow = useCallback(() => {
+    try {
+      (window as any).pywebview?.api?.minimize_window?.();
+    } catch {}
+  }, []);
+
+  const handleToggleMaximizeWindow = useCallback(async () => {
+    try {
+      const res = await (window as any).pywebview?.api?.toggle_maximize_window?.();
+      if (res && typeof res.maximized === 'boolean') {
+        setIsWindowMaximized(res.maximized);
+      } else {
+        setIsWindowMaximized(prev => !prev);
+      }
+    } catch {}
+  }, []);
+
+  const handleCloseWindow = useCallback(() => {
+    try {
+      if ((window as any).pywebview?.api?.close_window) {
+        (window as any).pywebview.api.close_window();
+      } else if ((window as any).pywebview?.api?.quit_app) {
+        (window as any).pywebview.api.quit_app();
+      } else {
+        window.close();
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     const handleResize = () => setIsPhone(isPhoneDevice());
@@ -785,7 +839,7 @@ const App: React.FC = () => {
   }, []);
 
   const checkAppUpdates = useCallback(async (manual: boolean = false) => {
-    if (!manual && isPhoneDevice()) return;
+    if (isPhoneDevice()) return;
     setUpdateInfo(prev => ({ ...prev, checking: true, hasUpdate: false, error: undefined }));
     try {
       let result: any = null;
@@ -1017,6 +1071,7 @@ const App: React.FC = () => {
   const [isAppSettingsOpen, setIsAppSettingsOpen] = useState<boolean>(false);
   const [isPhoneDirectoryModalOpen, setIsPhoneDirectoryModalOpen] = useState<boolean>(false);
   const [isUrgenciasModalOpen, setIsUrgenciasModalOpen] = useState<boolean>(false);
+  const [isFullCalendarModalOpen, setIsFullCalendarModalOpen] = useState<boolean>(false);
   const [isCertificadoWindowOpen, setIsCertificadoWindowOpen] = useState<boolean>(false);
   const [isRecetaWindowOpen, setIsRecetaWindowOpen] = useState<boolean>(false);
   const [isLabWindowOpen, setIsLabWindowOpen] = useState<boolean>(false);
@@ -1277,6 +1332,20 @@ const App: React.FC = () => {
   useEffect(() => {
     setIsNotesOpen(false);
   }, [currentView]);
+
+  // Registrar la ficha clínica más reciente abierta por el usuario en presence y chat_users
+  useEffect(() => {
+    if (!isAuthenticated || !loggedInUser?.username) return;
+    if (!isClinicalRecord(currentView)) return;
+    const formTitle = getFichaTitle(currentView).replace(/^ficha\s+/i, '').trim();
+    const payload = {
+      lastOpenedForm: formTitle,
+      lastOpenedFormView: currentView,
+      lastOpenedFormAt: Date.now(),
+    };
+    setDoc(doc(db, 'presence', loggedInUser.username), payload, { merge: true }).catch(() => {});
+    setDoc(doc(db, 'chat_users', loggedInUser.username), payload, { merge: true }).catch(() => {});
+  }, [isAuthenticated, loggedInUser?.username, currentView]);
 
   const navigateTo = useCallback((view: View, patientData?: PatientRecord) => {
     setIsNotesOpen(false);
@@ -2722,17 +2791,19 @@ const App: React.FC = () => {
 
     switch (currentView) {
       case 'menu':
+      case 'dashboard':
         return (
           <div className="flex flex-col w-full h-full overflow-y-auto">
-            <MainMenuDashboard
+            <DashboardView
               loggedInUser={loggedInUser}
-              onSelectMenuItem={navigateTo}
+              computerBox={computerBox}
+              computerSector={computerSector}
+              profilePictureUrl={profilePictureUrl}
+              profileName={profileName}
               onCallScheduleData={onCallScheduleData}
               specialEventsData={specialEventsData}
               dynamicEvents={dynamicEvents}
-              onOpenRem={() => setIsRemOpen(true)}
-              onOpenProfileModal={() => setIsUserProfileModalOpen(true)}
-              onLogout={handleLogout}
+              onSelectView={navigateTo}
             />
           </div>
         );
@@ -3060,7 +3131,7 @@ const App: React.FC = () => {
   const isFullScreenTab = currentView === 'chat';
 
   const renderMainContent = () => {
-    const isLockedView = currentView === 'menu' || currentView.startsWith('ficha') || currentView === 'sapu' || currentView === 'comunidad' || isFullScreenTab;
+    const isLockedView = currentView === 'menu' || currentView === 'dashboard' || currentView.startsWith('ficha') || currentView === 'sapu' || currentView === 'comunidad' || isFullScreenTab;
     const isChat = currentView === 'chat';
     return (
       <main 
@@ -3072,13 +3143,20 @@ const App: React.FC = () => {
             : `container mx-auto p-2 sm:p-3 md:p-4 flex-grow ${globalAnimationClass}`}
       >
         <ErrorBoundary fallbackTitle="Error al cargar la vista actual">
-          {isClinicalRecord(currentView) ? (
-            <div className="w-full mobile-ficha-container">
-              {renderView()}
+          <Suspense fallback={
+            <div className="flex items-center justify-center p-12 text-slate-500 text-sm font-medium gap-2">
+              <div className="w-4 h-4 border-2 border-sky-600 border-t-transparent rounded-full animate-spin" />
+              <span>Cargando módulo...</span>
             </div>
-          ) : (
-            renderView()
-          )}
+          }>
+            {isClinicalRecord(currentView) ? (
+              <div className="w-full mobile-ficha-container">
+                {renderView()}
+              </div>
+            ) : (
+              renderView()
+            )}
+          </Suspense>
         </ErrorBoundary>
       </main>
     );
@@ -3087,8 +3165,8 @@ const App: React.FC = () => {
   return (
     <ErrorBoundary fallbackTitle="Se produjo un error en la aplicación">
       <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-slate-100 dark:bg-[#16161E] font-sans flex flex-col">
-      <header className="bg-gradient-to-r from-sky-600 to-sky-700 shadow-md text-white sticky top-0 z-50">
-        <div className="w-full px-3 sm:px-6 h-12 flex justify-between items-center gap-x-2 sm:gap-x-4">
+      <header className="bg-gradient-to-r from-sky-600 to-sky-700 shadow-md text-white sticky top-0 z-50 select-none">
+        <div className={`w-full pl-3 sm:pl-5 ${isDesktopFrameless ? 'pr-0' : 'pr-3 sm:pr-6'} h-12 flex justify-between items-center gap-x-2 sm:gap-x-3`}>
           <div className="flex items-center flex-shrink-0 min-w-0">
             {/* Hamburger button on mobile (LEFT side) */}
             {isAuthenticated && loggedInUser && (
@@ -3100,11 +3178,19 @@ const App: React.FC = () => {
                 <Menu className="w-6 h-6" />
               </button>
             )}
-            <svg className="w-6 h-6 mr-2 text-white shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
-              <rect x="30" y="10" width="40" height="80" rx="5" />
-              <rect x="10" y="30" width="80" height="40" rx="5" />
-            </svg>
-            <h1 className={`text-sm sm:text-base font-bold tracking-tight truncate ${globalAnimationClass}`}>
+            <div
+              className="flex items-center min-w-0 cursor-default"
+              onMouseDown={isDesktopFrameless ? handleStartWindowDrag : undefined}
+              onDoubleClick={isDesktopFrameless ? handleToggleMaximizeWindow : undefined}
+            >
+              <svg className="w-6 h-6 mr-2 text-white shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
+                <rect x="30" y="10" width="40" height="80" rx="5" />
+                <rect x="10" y="30" width="80" height="40" rx="5" />
+              </svg>
+              <h1
+                className={`text-sm sm:text-base font-bold tracking-tight truncate ${globalAnimationClass}`}
+                style={{ fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }}
+              >
               {(() => {
                 const fullTitle = currentView === 'chat'
                   ? 'PORTAL MÉDICO: CHAT'
@@ -3171,7 +3257,8 @@ const App: React.FC = () => {
                 }
                 return fullTitle;
               })()}
-            </h1>
+              </h1>
+            </div>
 
             {/* Menús de la Aplicación en la barra azul: Archivo, Vista, Ayuda */}
             <div className="hidden md:flex items-center gap-1 ml-4 relative" ref={menuDropdownRef}>
@@ -3316,6 +3403,12 @@ const App: React.FC = () => {
               </div>
             </div>
           </div>
+          {/* Flexible draggable titlebar spacer (native Win32 drag for Snap Layouts & Aero Snap) */}
+          <div
+            className="flex-1 h-full min-w-[20px] cursor-default"
+            onMouseDown={isDesktopFrameless ? handleStartWindowDrag : undefined}
+            onDoubleClick={isDesktopFrameless ? handleToggleMaximizeWindow : undefined}
+          />
           {/* Desktop Zoom & Action Shortcuts */}
           <div className="hidden md:flex items-center gap-2">
             {/* Controles de Zoom */}
@@ -3451,10 +3544,7 @@ const App: React.FC = () => {
               {/* Google Drive */}
               <button
                 onClick={() => {
-                  const popup = openGoogleDriveMacroFloating();
-                  if (!popup || popup.closed) {
-                    toggleWindow('googleDriveMacro');
-                  }
+                  openGoogleDriveMacroFloating();
                 }}
                 title="Google Drive Macro"
                 className="relative w-10 h-10 rounded-full text-white hover:text-white/85 hover:bg-white/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
@@ -3493,6 +3583,50 @@ const App: React.FC = () => {
               )}
             </button>
           </div>
+
+          {/* Integrated Windows Titlebar Controls (Minimize, Maximize/Restore, Close) */}
+          {isDesktopFrameless && (
+            <div className="flex items-center h-12 ml-1 border-l border-white/15 shrink-0">
+              <button
+                type="button"
+                onClick={handleMinimizeWindow}
+                title="Minimizar"
+                className="w-11 h-12 flex items-center justify-center text-white/90 hover:text-white hover:bg-white/15 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <line x1="2" y1="6" x2="10" y2="6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMaximizeWindow}
+                title={isWindowMaximized ? "Restaurar" : "Maximizar"}
+                className="w-11 h-12 flex items-center justify-center text-white/90 hover:text-white hover:bg-white/15 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                {isWindowMaximized ? (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
+                    <rect x="2" y="4" width="6.5" height="6.5" rx="0.5" />
+                    <path d="M4 4V2.5a.5.5 0 0 1 .5-.5H10a.5.5 0 0 1 .5.5V8a.5.5 0 0 1-.5.5H8.5" />
+                  </svg>
+                ) : (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
+                    <rect x="2" y="2" width="8" height="8" rx="0.5" />
+                  </svg>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseWindow}
+                title="Cerrar"
+                className="w-11 h-12 flex items-center justify-center text-white/90 hover:text-white hover:bg-red-600 active:bg-red-700 transition-colors cursor-pointer"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                  <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" />
+                  <line x1="9.5" y1="2.5" x2="2.5" y2="9.5" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -3524,6 +3658,7 @@ const App: React.FC = () => {
             currentView={currentView}
             isMobileDrawerOpen={isMobileDrawerOpen}
             onCloseMobileDrawer={() => setIsMobileDrawerOpen(false)}
+            onOpenCalendar={() => setIsFullCalendarModalOpen(true)}
           />
           <div 
             className={`flex-1 min-w-0 overflow-x-hidden ${isFullScreenTab ? 'overflow-hidden p-0 pb-14 md:pb-0' : 'overflow-y-auto lg:overflow-hidden p-2 md:p-3 pb-20 md:pb-3'} h-full flex flex-col`}
@@ -3536,29 +3671,62 @@ const App: React.FC = () => {
         renderMainContent()
       )}
 
-      {isUserProfileModalOpen && loggedInUser && (
-        <UserProfileModal
-          isOpen={isUserProfileModalOpen}
-          onClose={() => setIsUserProfileModalOpen(false)}
-          user={loggedInUser}
-          profilePictureUrl={profilePictureUrl}
-          profileName={profileName}
-          profileStatus={profileStatus}
-          onUpdateUser={handleUpdateUser}
-        />
-      )}
-      {isPhoneDirectoryModalOpen && (
-        <PhoneDirectoryModal
-          isOpen={isPhoneDirectoryModalOpen}
-          onClose={() => setIsPhoneDirectoryModalOpen(false)}
-        />
-      )}
-      {isUrgenciasModalOpen && (
-        <UrgenciasModal
-          isOpen={isUrgenciasModalOpen}
-          onClose={() => setIsUrgenciasModalOpen(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isUserProfileModalOpen && loggedInUser && (
+          <UserProfileModal
+            isOpen={isUserProfileModalOpen}
+            onClose={() => setIsUserProfileModalOpen(false)}
+            user={loggedInUser}
+            profilePictureUrl={profilePictureUrl}
+            profileName={profileName}
+            profileStatus={profileStatus}
+            onUpdateUser={handleUpdateUser}
+          />
+        )}
+        {isPhoneDirectoryModalOpen && (
+          <PhoneDirectoryModal
+            isOpen={isPhoneDirectoryModalOpen}
+            onClose={() => setIsPhoneDirectoryModalOpen(false)}
+          />
+        )}
+        {isUrgenciasModalOpen && (
+          <UrgenciasModal
+            isOpen={isUrgenciasModalOpen}
+            onClose={() => setIsUrgenciasModalOpen(false)}
+          />
+        )}
+        {isFullCalendarModalOpen && loggedInUser && (
+          <div
+            className="fixed inset-0 bg-black/55 flex items-center justify-center p-3 sm:p-6 z-[9999] animate-fadeIn"
+            onClick={() => setIsFullCalendarModalOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-[#1A1B26] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-[#2E303E] p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-[#2E303E]">
+                <h3 className="font-bold text-sm text-slate-800 dark:text-white uppercase tracking-tight">
+                  Calendario Completo de Urgencia No Programada
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsFullCalendarModalOpen(false)}
+                  className="p-1.5 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-[#252736] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <OnCallCalendar
+                onCallData={onCallScheduleData}
+                specialEventsData={specialEventsData}
+                dynamicEvents={dynamicEvents}
+                loggedInUser={loggedInUser}
+                compact={true}
+              />
+            </div>
+          </div>
+        )}
+      </Suspense>
       {isAppSettingsOpen && (
         <AppSettingsModal
           isOpen={isAppSettingsOpen}
@@ -3576,10 +3744,13 @@ const App: React.FC = () => {
 
       {isAuthenticated && loggedInUser && (
         <>
-          <RemWindow isOpen={isRemOpen} onClose={() => setIsRemOpen(false)} />
-          <DriveEcicepWindow isOpen={isDriveOpen} onMinimize={() => setIsDriveOpen(false)} sector={loggedInUser.sector || computerSector} />
-          <NotesWindow isOpen={isNotesOpen} onClose={() => setIsNotesOpen(false)} username={loggedInUser.username} />
-          <CalculatorWindow isOpen={isCalcOpen} onClose={() => setIsCalcOpen(false)} />
+          <Suspense fallback={null}>
+            {isRemOpen && <RemWindow isOpen={isRemOpen} onClose={() => setIsRemOpen(false)} />}
+            {isDriveOpen && <DriveEcicepWindow isOpen={isDriveOpen} onMinimize={() => setIsDriveOpen(false)} sector={loggedInUser.sector || computerSector} />}
+            {isNotesOpen && <NotesWindow isOpen={isNotesOpen} onClose={() => setIsNotesOpen(false)} username={loggedInUser.username} />}
+            {isCalcOpen && <CalculatorWindow isOpen={isCalcOpen} onClose={() => setIsCalcOpen(false)} />}
+          </Suspense>
+          {currentView !== 'chat' && (
           <ChatLocal 
             loggedInUser={loggedInUser} 
             computerBox={computerBox} 
@@ -3594,6 +3765,7 @@ const App: React.FC = () => {
             isNotesOpen={isNotesOpen}
             setIsNotesOpen={setIsNotesOpen}
           />
+          )}
           {/* Botón flotante para acceder al Otoscopio (a la izquierda del chat en escritorio) */}
           <button
             type="button"
@@ -3727,16 +3899,18 @@ const App: React.FC = () => {
           </nav>
         </>
       )}
-      <ContextMenu />
-      {/* Floating Auxiliary Windows */}
-      <CertificadoMedicoWindow isOpen={isCertificadoWindowOpen} onClose={() => setIsCertificadoWindowOpen(false)} loggedInUser={loggedInUser} />
-      <RecetaMedicaWindow isOpen={isRecetaWindowOpen} onClose={() => setIsRecetaWindowOpen(false)} loggedInUser={loggedInUser} />
-      <OrdenLaboratorioWindow isOpen={isLabWindowOpen} onClose={() => setIsLabWindowOpen(false)} loggedInUser={loggedInUser} />
-      <OrdenImagenologiaWindow isOpen={isImagenologiaWindowOpen} onClose={() => setIsImagenologiaWindowOpen(false)} loggedInUser={loggedInUser} />
-      <FichaFirmarGesWindow isOpen={isGesWindowOpen} onClose={() => setIsGesWindowOpen(false)} loggedInUser={loggedInUser} />
-      <PautasAlimentariasWindow isOpen={isPautasAlimentariasWindowOpen} onClose={() => setIsPautasAlimentariasWindowOpen(false)} loggedInUser={loggedInUser} />
-      <GoogleDriveMacroWindow isOpen={isGoogleDriveMacroOpen} onClose={() => setIsGoogleDriveMacroOpen(false)} />
-      <OtoscopioWindow isOpen={isOtoscopioOpen} onClose={() => setIsOtoscopioOpen(false)} />
+      {!isPhone && <ContextMenu />}
+      {/* Floating Auxiliary Windows (lazy-mounted only when open) */}
+      <Suspense fallback={null}>
+        {isCertificadoWindowOpen && <CertificadoMedicoWindow isOpen={isCertificadoWindowOpen} onClose={() => setIsCertificadoWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isRecetaWindowOpen && <RecetaMedicaWindow isOpen={isRecetaWindowOpen} onClose={() => setIsRecetaWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isLabWindowOpen && <OrdenLaboratorioWindow isOpen={isLabWindowOpen} onClose={() => setIsLabWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isImagenologiaWindowOpen && <OrdenImagenologiaWindow isOpen={isImagenologiaWindowOpen} onClose={() => setIsImagenologiaWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isGesWindowOpen && <FichaFirmarGesWindow isOpen={isGesWindowOpen} onClose={() => setIsGesWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isPautasAlimentariasWindowOpen && <PautasAlimentariasWindow isOpen={isPautasAlimentariasWindowOpen} onClose={() => setIsPautasAlimentariasWindowOpen(false)} loggedInUser={loggedInUser} />}
+        {isGoogleDriveMacroOpen && <GoogleDriveMacroWindow isOpen={isGoogleDriveMacroOpen} onClose={() => setIsGoogleDriveMacroOpen(false)} />}
+        {isOtoscopioOpen && <OtoscopioWindow isOpen={isOtoscopioOpen} onClose={() => setIsOtoscopioOpen(false)} />}
+      </Suspense>
       
       {/* MSN Login Toast Stacked on Y Axis & Minimized Update Floating Tab */}
       <div className="fixed bottom-[64px] right-6 z-[99999] flex flex-col gap-3 items-end" style={{ pointerEvents: 'none' }}>

@@ -8,11 +8,11 @@ import threading
 import urllib.request
 import subprocess
 from http.server import SimpleHTTPRequestHandler
-from socketserver import TCPServer
+from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.4.36"
+APP_VERSION = "1.4.37"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():
@@ -71,8 +71,10 @@ def get_safe_ssl_context():
     except Exception:
         return ssl._create_unverified_context()
 
-class ReusableTCPServer(TCPServer):
+class ReusableTCPServer(ThreadingTCPServer):
     allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 128
 
 def is_newer_version(latest: str, current: str) -> bool:
     try:
@@ -89,12 +91,221 @@ def is_newer_version(latest: str, current: str) -> bool:
     except Exception:
         return latest != current
 
+import ctypes
+from ctypes import wintypes
+
+# Global reference to prevent GC of Win32 WndProc hook
+_WNDPROC_REF = None
+_ORIG_WNDPROC = None
+
+def setup_native_windows_frameless(window):
+    """
+    Configures a Win32 frameless window with WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX
+    and intercepts WM_NCCALCSIZE so the window has:
+      - Zero native black titlebar (continuous custom header)
+      - Full Windows 11 Snap Layouts (top-edge drag bar) & Aero Snap (left/right/corners)
+      - Native maximize that strictly respects the taskbar (rcWork)
+      - Native edge resizing and Windows 11 rounded corners + shadow
+    """
+    try:
+        native_form = getattr(window, 'native', None)
+        if native_form is None:
+            return
+        hwnd = int(native_form.Handle.ToInt64())
+        if not hwnd:
+            return
+
+        user32 = ctypes.windll.user32
+        dwmapi = ctypes.windll.dwmapi
+
+        GWL_STYLE = -16
+        GWLP_WNDPROC = -4
+        WS_CAPTION = 0x00C00000
+        WS_THICKFRAME = 0x00040000
+        WS_MINIMIZEBOX = 0x00020000
+        WS_MAXIMIZEBOX = 0x00010000
+        WS_SYSMENU = 0x00080000
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_NOZORDER = 0x0004
+        SWP_FRAMECHANGED = 0x0020
+        WM_SIZE = 0x0005
+        WM_NCCALCSIZE = 0x0083
+        WM_GETMINMAXINFO = 0x0024
+        MONITOR_DEFAULTTONEAREST = 2
+        DWMWA_WINDOW_CORNER_PREFERENCE = 33
+        DWMWCP_DONOTROUND = 1
+        DWMWCP_ROUND = 2
+
+        LRESULT = ctypes.c_ssize_t
+        WPARAM = ctypes.c_size_t
+        LPARAM = ctypes.c_ssize_t
+
+        user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, WPARAM, LPARAM]
+        user32.CallWindowProcW.restype = LRESULT
+        user32.IsZoomed.argtypes = [wintypes.HWND]
+        user32.IsZoomed.restype = wintypes.BOOL
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        class NCCALCSIZE_PARAMS(ctypes.Structure):
+            _fields_ = [
+                ("rgrc", wintypes.RECT * 3),
+                ("lppos", ctypes.c_void_p),
+            ]
+
+        class MARGINS(ctypes.Structure):
+            _fields_ = [
+                ("cxLeftWidth", ctypes.c_int),
+                ("cxRightWidth", ctypes.c_int),
+                ("cyTopHeight", ctypes.c_int),
+                ("cyBottomHeight", ctypes.c_int),
+            ]
+
+        # 1. Restore native resize/snap/maximize window styles while keeping frameless via WM_NCCALCSIZE
+        style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE)
+        style |= (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU | WS_CAPTION)
+        user32.SetWindowLongPtrW(hwnd, GWL_STYLE, style)
+
+        # 2. Subclass WndProc to remove non-client titlebar while preserving native snap & taskbar-safe maximize
+        WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, WPARAM, LPARAM)
+        last_corner_pref = [None]
+
+        def apply_corner_style(h):
+            try:
+                want = DWMWCP_DONOTROUND if user32.IsZoomed(h) else DWMWCP_ROUND
+                if last_corner_pref[0] != want:
+                    pref = ctypes.c_int(want)
+                    dwmapi.DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))
+                    last_corner_pref[0] = want
+            except Exception:
+                pass
+
+        def custom_wndproc(h, msg, wp, lp):
+            if msg == WM_SIZE:
+                apply_corner_style(h)
+            elif msg == WM_NCCALCSIZE and wp != 0:
+                apply_corner_style(h)
+                params = ctypes.cast(lp, ctypes.POINTER(NCCALCSIZE_PARAMS)).contents
+                if user32.IsZoomed(h):
+                    hmon = user32.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
+                    mi = MONITORINFO()
+                    mi.cbSize = ctypes.sizeof(MONITORINFO)
+                    if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                        params.rgrc[0].left = mi.rcWork.left
+                        params.rgrc[0].top = mi.rcWork.top
+                        params.rgrc[0].right = mi.rcWork.right
+                        params.rgrc[0].bottom = mi.rcWork.bottom
+                return 0
+            return user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
+
+        global _WNDPROC_REF, _ORIG_WNDPROC
+        _WNDPROC_REF = WNDPROC(custom_wndproc)
+        _ORIG_WNDPROC = user32.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_WNDPROC_REF, ctypes.c_void_p).value)
+
+        # 3. Enable subtle DWM shadow & dynamic Windows 11 corners (rounded when windowed, square when maximized)
+        try:
+            margins = MARGINS(0, 0, 1, 0)
+            dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+            apply_corner_style(hwnd)
+        except Exception:
+            pass
+
+        # 4. Trigger WM_NCCALCSIZE immediately
+        user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
+    except Exception as e:
+        print("Notice: setup_native_windows_frameless failed:", e)
+
+
 class Api:
     def __init__(self):
         self._window = None
+        self._is_maximized = False
+        self._restore_bounds = None
 
     def set_window(self, window):
         self._window = window
+
+    def _get_hwnd(self):
+        try:
+            native_form = getattr(self._window, 'native', None)
+            if native_form is not None:
+                return int(native_form.Handle.ToInt64())
+        except Exception:
+            pass
+        return 0
+
+    def start_window_drag(self):
+        """Initiates a true Win32 native titlebar drag so Windows 11 Snap Layouts & Aero Snap work."""
+        try:
+            hwnd = self._get_hwnd()
+            if hwnd:
+                user32 = ctypes.windll.user32
+                WM_NCLBUTTONDOWN = 0x00A1
+                HTCAPTION = 2
+                user32.ReleaseCapture()
+                user32.PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+                return {"success": True}
+            return {"success": False}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def minimize_window(self):
+        try:
+            hwnd = self._get_hwnd()
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+            elif self._window:
+                self._window.minimize()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def toggle_maximize_window(self):
+        try:
+            hwnd = self._get_hwnd()
+            if hwnd:
+                user32 = ctypes.windll.user32
+                if user32.IsZoomed(hwnd):
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    self._is_maximized = False
+                else:
+                    user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE (clamped to rcWork via WM_NCCALCSIZE)
+                    self._is_maximized = True
+                return {"success": True, "maximized": self._is_maximized}
+
+            if self._window:
+                if self._is_maximized:
+                    self._window.restore()
+                    self._is_maximized = False
+                else:
+                    self._window.maximize()
+                    self._is_maximized = True
+            return {"success": True, "maximized": self._is_maximized}
+        except Exception as e:
+            return {"success": False, "error": str(e), "maximized": self._is_maximized}
+
+    def is_window_maximized(self):
+        try:
+            hwnd = self._get_hwnd()
+            if hwnd:
+                self._is_maximized = bool(ctypes.windll.user32.IsZoomed(hwnd))
+        except Exception:
+            pass
+        return {"maximized": self._is_maximized}
+
+    def close_window(self):
+        return self.quit_app()
 
     def get_version(self):
         return APP_VERSION
@@ -295,6 +506,16 @@ def get_dist_path():
 
 def create_handler_class(dist_directory):
     class SafeHTTPRequestHandler(SimpleHTTPRequestHandler):
+        extensions_map = {
+            **SimpleHTTPRequestHandler.extensions_map,
+            '.js': 'application/javascript',
+            '.mjs': 'application/javascript',
+            '.css': 'text/css',
+            '.json': 'application/json',
+            '.svg': 'image/svg+xml',
+            '.wasm': 'application/wasm',
+        }
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=dist_directory, **kwargs)
 
@@ -485,12 +706,15 @@ if __name__ == '__main__':
     window = webview.create_window(
         'PORTAL MÉDICO',
         url,
-        width=1200,
-        height=800,
+        width=1280,
+        height=820,
         min_size=(800, 600),
+        resizable=True,
+        frameless=True,
+        easy_drag=False,
         js_api=api,
         text_select=True,
-        background_color='#F1F5F9'
+        background_color='#0284c7'
     )
     
     api.set_window(window)
@@ -502,6 +726,22 @@ if __name__ == '__main__':
         storage_dir = os.path.join(os.path.expanduser('~'), '.portalmedicostorage')
     
     os.makedirs(storage_dir, exist_ok=True)
-        
-    webview.start(private_mode=False, storage_path=storage_dir)
+
+    def _on_window_ready():
+        import time
+        for _ in range(40):
+            native_form = getattr(window, 'native', None)
+            if native_form is not None:
+                try:
+                    import System
+                    if native_form.InvokeRequired:
+                        native_form.Invoke(System.Action(lambda: setup_native_windows_frameless(window)))
+                    else:
+                        setup_native_windows_frameless(window)
+                except Exception:
+                    setup_native_windows_frameless(window)
+                break
+            time.sleep(0.05)
+
+    webview.start(_on_window_ready, private_mode=False, storage_path=storage_dir)
 

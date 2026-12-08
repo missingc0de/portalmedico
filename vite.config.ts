@@ -23,8 +23,23 @@ export default defineConfig(({ mode }) => {
       react(),
     ],
     build: {
-      emptyOutDir: false,
-      outDir: 'dist'
+      emptyOutDir: true,
+      outDir: 'dist',
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('firebase')) return 'vendor-firebase';
+              if (id.includes('pdf-lib') || id.includes('jspdf') || id.includes('pdfjs-dist') || id.includes('pdf-parse') || id.includes('@pdf-lib')) return 'vendor-pdf';
+              if (id.includes('xlsx') || id.includes('docx') || id.includes('pizzip')) return 'vendor-office';
+              if (id.includes('tesseract')) return 'vendor-ocr';
+              if (id.includes('html2canvas')) return 'vendor-canvas';
+              if (id.includes('lucide-react')) return 'vendor-icons';
+              if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+            }
+          }
+        }
+      }
     },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(geminiKey),

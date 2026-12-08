@@ -592,7 +592,7 @@ const fichaControlNinoSano8Meses: React.FC<Props> = ({ onBackToMenu, loggedInUse
                     onChange={handleChange}
                     isTextArea
                     rows={4}
-                    inputClassName="text-slate-700 font-mono text-xs"
+                    inputClassName="!text-slate-800 placeholder:opacity-50 font-sans text-sm leading-normal"
                   />
                 </div>
                 <div className="w-full flex flex-col gap-1.5">
@@ -604,7 +604,7 @@ const fichaControlNinoSano8Meses: React.FC<Props> = ({ onBackToMenu, loggedInUse
                     onChange={handleChange}
                     isTextArea
                     rows={4}
-                    inputClassName="text-slate-700 font-mono text-xs"
+                    inputClassName="!text-slate-800 placeholder:opacity-50 font-sans text-sm leading-normal"
                   />
                 </div>
                 <div className="w-full flex flex-col gap-1.5">

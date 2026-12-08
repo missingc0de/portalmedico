@@ -35,26 +35,6 @@ export const GoogleDriveWhiteIcon: React.FC<{ className?: string }> = ({ classNa
 );
 
 export const openGoogleDriveMacroFloating = () => {
-  const width = Math.min(1040, (typeof window !== 'undefined' ? window.screen.availWidth : 1200) - 60);
-  const height = Math.min(780, (typeof window !== 'undefined' ? window.screen.availHeight : 800) - 60);
-  const left = Math.max(0, Math.round(((typeof window !== 'undefined' ? window.screen.availWidth : 1200) - width) / 2));
-  const top = Math.max(0, Math.round(((typeof window !== 'undefined' ? window.screen.availHeight : 800) - height) / 2));
-
-  let popup: Window | null = null;
-  try {
-    popup = window.open(
-      GOOGLE_DRIVE_MACRO_URL,
-      'GoogleDriveMacroWindow',
-      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes,status=no,toolbar=no,menubar=no,location=no`
-    );
-    if (popup && !popup.closed) {
-      try { popup.focus(); } catch (e) {}
-      return popup;
-    }
-  } catch (err) {
-    console.warn('Error opening popup window:', err);
-  }
-
   const pywebviewApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
   if (pywebviewApi && typeof pywebviewApi.open_external_url === 'function') {
     pywebviewApi.open_external_url(GOOGLE_DRIVE_MACRO_URL);
@@ -62,7 +42,7 @@ export const openGoogleDriveMacroFloating = () => {
   }
 
   if (typeof window !== 'undefined') {
-    return window.open(GOOGLE_DRIVE_MACRO_URL, '_blank');
+    return window.open(GOOGLE_DRIVE_MACRO_URL, '_blank', 'noopener,noreferrer');
   }
   return null;
 };

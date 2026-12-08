@@ -60,6 +60,36 @@ interface MainMenuDashboardProps {
   onLogout?: () => void;
 }
 
+const DashboardClock: React.FC = React.memo(() => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const dayOfWeekString = now.toLocaleDateString('es-CL', { weekday: 'long' }).toUpperCase();
+  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const year = now.getFullYear();
+  const dateFormattedString = `${day}/${month}/${year}`;
+
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const seconds = String(now.getSeconds()).padStart(2, '0');
+  const timeFormattedString = `${hours}:${minutes}:${seconds}`;
+
+  return (
+    <div className="flex flex-col min-w-0 items-center justify-center text-center overflow-hidden">
+      <span className="text-[12px] sm:text-[13px] lg:text-[14px] font-extrabold text-[#38bdf8]/90 tracking-wider uppercase truncate w-full block text-center mb-0.5">
+        {dayOfWeekString} {dateFormattedString}
+      </span>
+      <span className="text-2xl sm:text-3xl lg:text-4xl font-black text-[#38bdf8] font-mono tracking-wider leading-none whitespace-nowrap overflow-hidden block text-center">
+        {timeFormattedString}
+      </span>
+    </div>
+  );
+});
+
 const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
   loggedInUser,
   onSelectMenuItem,
@@ -238,31 +268,6 @@ const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
     setNewAvisoContent('');
     setIsAddAvisoOpen(false);
   };
-
-  // Clock live timer
-  const [now, setNow] = useState(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const dayOfWeekString = useMemo(() => {
-    return now.toLocaleDateString('es-CL', { weekday: 'long' }).toUpperCase();
-  }, [now]);
-
-  const dateFormattedString = useMemo(() => {
-    const day = String(now.getDate()).padStart(2, '0');
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const year = now.getFullYear();
-    return `${day}/${month}/${year}`;
-  }, [now]);
-
-  const timeFormattedString = useMemo(() => {
-    const hours = String(now.getHours()).padStart(2, '0');
-    const minutes = String(now.getMinutes()).padStart(2, '0');
-    const seconds = String(now.getSeconds()).padStart(2, '0');
-    return `${hours}:${minutes}:${seconds}`;
-  }, [now]);
 
   // Tasks state - BLANK by default as requested
   const [tasks, setTasks] = useState<Task[]>(() => {
@@ -718,15 +723,8 @@ const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
                 {/* Icono de Reloj Azul en Círculo Único */}
                 <Clock className="w-10 h-10 sm:w-11 sm:h-11 text-[#38bdf8] shrink-0 stroke-[2.2]" />
 
-                {/* Texto: Fecha Arriba + Hora HH:MM:SS en Azul */}
-                <div className="flex flex-col min-w-0 items-center justify-center text-center overflow-hidden">
-                  <span className="text-[12px] sm:text-[13px] lg:text-[14px] font-extrabold text-[#38bdf8]/90 tracking-wider uppercase truncate w-full block text-center mb-0.5">
-                    {dayOfWeekString} {dateFormattedString}
-                  </span>
-                  <span className="text-2xl sm:text-3xl lg:text-4xl font-black text-[#38bdf8] font-mono tracking-wider leading-none whitespace-nowrap overflow-hidden block text-center">
-                    {timeFormattedString}
-                  </span>
-                </div>
+                {/* Texto: Fecha Arriba + Hora HH:MM:SS en Azul (aislado para evitar re-renders del dashboard) */}
+                <DashboardClock />
               </div>
             </div>
 

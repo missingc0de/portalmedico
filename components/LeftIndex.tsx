@@ -120,10 +120,18 @@ export const LeftIndex: React.FC = () => {
     };
 
     setupObserver();
-    const interval = setInterval(setupObserver, 1000);
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const mutationTarget = document.getElementById('ecicep-center-column') || document.body;
+    const mutationObserver = new MutationObserver(() => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(setupObserver, 350);
+    });
+    mutationObserver.observe(mutationTarget, { childList: true, subtree: true });
 
     return () => {
-      clearInterval(interval);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      mutationObserver.disconnect();
       if (observer) observer.disconnect();
     };
   }, []);

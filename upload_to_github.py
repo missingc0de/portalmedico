@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.4.36'
-    version = '1.4.36'
+    tag = 'v1.4.37'
+    version = '1.4.37'
     
     release_id = None
     upload_url_base = None
@@ -52,12 +52,13 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Otoscopía Digital Avanzada:** Integración con otoscopio inalámbrico / USB, captura continua de fotogramas de alta resolución, generador de collage comparativo y exportación directa.\n"
-                "- **Nueva Plantilla de Resumen ECICEP:** Fondo unificado con `base_generica.pdf` de alta resolución y eliminación de caché residual.\n"
-                "- **Resumen Clínico con Dupla Médica:** Próximo control formateado automáticamente como `MÉDICO + [DUPLA]` (ej. Médico + Nutricionista) en PDF y sincronización con Drive.\n"
-                "- **Métricas y Signos Vitales con Iconos Vectoriales:** Alineación e iconos clínicos profesionales (peso, talla, IMC, PA, FC, SatO2, Temp).\n"
-                "- **Corrección en Selectores de Próximo Control:** Se eliminó la opción duplicada 'Seleccione...'.\n"
-                f"- **Instalador y Ejecutable Webview {tag}:** Asistente instalador oficial firmado y binario standalone para Windows."
+                "- **Nuevo Inicio (Dashboard):** Nuevo diseño integrado con reloj digital, avisos del equipo, Sudoku diario (con ranking al completarlo), notas con título/contenido y estado del equipo en vivo (en línea + desconectados ordenados por última conexión, ficha clínica reciente con color por programa, sector y box).\n"
+                "- **Urgencia No Programada en Barra Lateral:** Bloque compacto en el menú izquierdo con acceso directo al calendario completo.\n"
+                "- **Ventana Integrada sin Bordes (Windows):** Barra de título integrada, compatibilidad con Windows 11 Snap Layouts, maximizado respetando la barra de tareas y esquinas dinámicas.\n"
+                "- **Optimización de Rendimiento:** Carga diferida (`React.lazy`) en fichas clínicas, empaquetado liviano (`--onedir`) y servidor local multihilo (`ThreadingTCPServer`).\n"
+                "- **Chat PTT (Walkie-Talkie):** Botón PTT en chats individuales con reproducción automática de audios entrantes.\n"
+                "- **Correcciones Clínicas:** Desencadenantes ambientales visibles en Sala ERA, fuentes unificadas en bloques de Indicaciones y autocompletado exacto de profesión de dupla en Ingreso/Control ECICEP.\n"
+                f"- **Instalador WebView2 firmado y APK Android {tag}.**"
             ),
             'draft': False,
             'prerelease': False,
@@ -88,7 +89,7 @@ def main():
 
     assets = [
         (f'dist-installer/PortalMedico_Setup_{tag}.exe', f'PortalMedico_Setup_{tag}.exe'),
-        ('dist-python/run_webview.exe', f'PortalMedico_{tag}.exe')
+        (f'output-apk/PortalMedico_{tag}.apk', f'PortalMedico_{tag}.apk')
     ]
 
     try:

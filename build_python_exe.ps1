@@ -24,13 +24,14 @@ Write-Host "==============================================" -ForegroundColor Cya
 
 # Stop any running instances of the webview to prevent permission errors
 Stop-Process -Name "run_webview" -Force -ErrorAction SilentlyContinue
+Stop-Process -Name "PortalMedico" -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 
 # Clean previous build artifacts
 if (Test-Path "dist-python") { Remove-Item -Recurse -Force "dist-python" }
 if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
 
-# Build using custom spec file that excludes system C++ runtime DLLs
+# Build using custom spec file (--onedir mode for instant startup without %TEMP% extraction)
 python -m PyInstaller --distpath "dist-python" run_webview.spec
 
 if ($LASTEXITCODE -ne 0) {
@@ -40,5 +41,5 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "==============================================" -ForegroundColor Green
 Write-Host "¡PROCESO FINALIZADO CON EXITO!" -ForegroundColor Green
-Write-Host "Executable generated at: dist-python\run_webview.exe" -ForegroundColor Green
+Write-Host "Application directory generated at: dist-python\PortalMedico\PortalMedico.exe" -ForegroundColor Green
 Write-Host "==============================================" -ForegroundColor Green

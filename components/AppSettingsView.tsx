@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { User, Sector } from '../types';
-import { 
-  Settings, 
-  MapPin, 
-  Bell, 
-  Volume2, 
-  Vibrate, 
-  User as UserIcon, 
-  LogOut, 
-  Check, 
-  ShieldCheck, 
+import {
+  Settings,
+  MapPin,
+  Bell,
+  Volume2,
+  Vibrate,
+  User as UserIcon,
+  LogOut,
+  Check,
+  ShieldCheck,
   Smartphone,
   ExternalLink,
   ArrowLeft
@@ -37,7 +37,7 @@ export const AppSettingsView: React.FC<AppSettingsViewProps> = ({
   setComputerSector,
   onOpenUserProfile,
   onLogout,
-  appVersion = '1.4.36'
+  appVersion = '1.4.37'
 }) => {
   const [localBox, setLocalBox] = useState(computerBox || '');
   const [localSector, setLocalSector] = useState<Sector>(computerSector || 'Verde');

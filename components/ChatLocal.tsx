@@ -13,23 +13,28 @@ import { soundService } from '../services/soundService';
 import { LoginToast } from './LoginToast';
 import { showUserConnectNotification, showChatMessageNotification, showChatNudgeNotification, requestNotificationPermission, isPhoneDevice } from '../services/notificationService';
 import { App as CapApp } from '@capacitor/app';
-import { 
-  Download, 
-  Trash2, 
-  Copy, 
-  Check, 
-  FileText, 
-  Image as ImageIcon, 
-  ExternalLink, 
-  Smartphone, 
+import {
+  Download,
+  Trash2,
+  Copy,
+  Check,
+  FileText,
+  Image as ImageIcon,
+  ExternalLink,
+  Smartphone,
   X,
-  Paperclip
+  Paperclip,
+  Mic,
+  Radio,
+  Play,
+  Square,
+  Volume2
 } from 'lucide-react';
-import { 
-  PcTransferItem, 
-  getAllLocalTransfers, 
-  deleteLocalTransfer, 
-  clearAllLocalTransfers, 
+import {
+  PcTransferItem,
+  getAllLocalTransfers,
+  deleteLocalTransfer,
+  clearAllLocalTransfers,
   markLocalTransferAsRead,
   listenAndConsumePcTransfers,
   saveFileToRecibidosFolder,
@@ -48,6 +53,9 @@ interface Message {
   senderBox?: string;
   senderSector?: string;
   isNudge?: boolean;
+  isPtt?: boolean;
+  audioData?: string;
+  audioDuration?: number;
   timestamp: any;
   sharedId?: string;
   status?: 'sent' | 'received' | 'read';
@@ -169,7 +177,7 @@ export const renderStatusBadge = (presenceStatus?: string, borderClass = "border
     return (
       <div className={`${baseClass} w-3.5 h-3.5 bg-amber-500 text-white`}>
         <svg className="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24">
-          <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z"/>
+          <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z" />
         </svg>
       </div>
     );
@@ -202,12 +210,61 @@ export const getSectorColorClass = (sector?: string) => {
   return 'bg-red-500 border-red-600';
 };
 
-export const ChatLocal: React.FC<ChatLocalProps> = ({ 
-  loggedInUser, 
-  computerBox, 
-  computerSector, 
-  isLowResources = false, 
-  onViewSocialProfile, 
+// Walkie-talkie / Zello-style tone feedback using Web Audio API
+const playPttBeep = (type: 'start' | 'end' | 'incoming') => {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const now = ctx.currentTime;
+
+    if (type === 'start') {
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.06);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    } else if (type === 'incoming') {
+      osc.frequency.setValueAtTime(720, now);
+      osc.frequency.setValueAtTime(1080, now + 0.055);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.125);
+    } else {
+      // Roger beep on release / end of transmission
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.075);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    setTimeout(() => {
+      try { ctx.close(); } catch { }
+    }, 250);
+  } catch {
+    // AudioContext unavailable or blocked
+  }
+};
+
+export const ChatLocal: React.FC<ChatLocalProps> = ({
+  loggedInUser,
+  computerBox,
+  computerSector,
+  isLowResources = false,
+  onViewSocialProfile,
   onOpenMyProfile,
   isDriveOpen,
   setIsDriveOpen,
@@ -398,6 +455,175 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const processedNudges = useRef<Set<string>>(new Set());
+
+  // --- PTT (Push-To-Talk / Walkie-Talkie) states & refs ---
+  const [isRecordingPtt, setIsRecordingPtt] = useState(false);
+  const [pttRecordSeconds, setPttRecordSeconds] = useState(0);
+  const [isSendingPtt, setIsSendingPtt] = useState(false);
+  const [pttError, setPttError] = useState<string | null>(null);
+  const [playingPttId, setPlayingPttId] = useState<string | null>(null);
+  const [activeIncomingPtt, setActiveIncomingPtt] = useState<{ id: string; senderName: string; senderUsername: string } | null>(null);
+
+  const isPressingPttRef = useRef(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const pttStartTimeRef = useRef<number>(0);
+  const pttTimerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pttMaxTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pttTargetChannelRef = useRef<string>('');
+
+  const processedPttIdsRef = useRef<Set<string>>(new Set());
+  const pttPlaybackQueueRef = useRef<Message[]>([]);
+  const isPlayingPttQueueRef = useRef<boolean>(false);
+  const currentPttAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopCurrentPttAudio = useCallback(() => {
+    if (currentPttAudioRef.current) {
+      try {
+        currentPttAudioRef.current.onended = null;
+        currentPttAudioRef.current.onerror = null;
+        currentPttAudioRef.current.pause();
+        currentPttAudioRef.current.src = '';
+      } catch { }
+      currentPttAudioRef.current = null;
+    }
+    isPlayingPttQueueRef.current = false;
+    setPlayingPttId(null);
+    setActiveIncomingPtt(null);
+  }, []);
+
+  const processPttQueue = useCallback(() => {
+    if (isPlayingPttQueueRef.current) return;
+    const nextMsg = pttPlaybackQueueRef.current.shift();
+    if (!nextMsg || !nextMsg.audioData) {
+      setActiveIncomingPtt(null);
+      return;
+    }
+
+    isPlayingPttQueueRef.current = true;
+    setPlayingPttId(nextMsg.id);
+    setActiveIncomingPtt({
+      id: nextMsg.id,
+      senderName: nextMsg.senderName || nextMsg.senderUsername,
+      senderUsername: nextMsg.senderUsername,
+    });
+
+    playPttBeep('incoming');
+
+    setTimeout(() => {
+      try {
+        const audio = new Audio(nextMsg.audioData!);
+        audio.volume = 1.0;
+        currentPttAudioRef.current = audio;
+
+        const finish = () => {
+          if (currentPttAudioRef.current === audio) {
+            currentPttAudioRef.current = null;
+          }
+          isPlayingPttQueueRef.current = false;
+          setPlayingPttId(null);
+          setActiveIncomingPtt(null);
+          playPttBeep('end');
+          setTimeout(() => processPttQueue(), 180);
+        };
+
+        audio.onended = finish;
+        audio.onerror = finish;
+
+        const playPromise = audio.play();
+        if (playPromise !== undefined) {
+          playPromise.catch((err) => {
+            console.warn('PTT autoplay blocked or failed:', err);
+            finish();
+          });
+        }
+      } catch (err) {
+        console.warn('Error creating PTT audio:', err);
+        isPlayingPttQueueRef.current = false;
+        setPlayingPttId(null);
+        setActiveIncomingPtt(null);
+        processPttQueue();
+      }
+    }, 140);
+  }, []);
+
+  const enqueueIncomingPtt = useCallback((msg: Message) => {
+    if (!msg.isPtt || !msg.audioData || !msg.id) return;
+    if (msg.senderUsername?.toLowerCase().trim() === loggedInUser.username?.toLowerCase().trim()) return;
+    if (processedPttIdsRef.current.has(msg.id)) return;
+
+    processedPttIdsRef.current.add(msg.id);
+    pttPlaybackQueueRef.current.push(msg);
+    processPttQueue();
+  }, [loggedInUser.username, processPttQueue]);
+
+  const handleTogglePlayPttMessage = useCallback((msg: Message) => {
+    if (!msg.audioData) return;
+    if (playingPttId === msg.id) {
+      stopCurrentPttAudio();
+      return;
+    }
+    stopCurrentPttAudio();
+    try {
+      const audio = new Audio(msg.audioData);
+      audio.volume = 1.0;
+      currentPttAudioRef.current = audio;
+      setPlayingPttId(msg.id);
+      audio.onended = () => {
+        if (currentPttAudioRef.current === audio) currentPttAudioRef.current = null;
+        setPlayingPttId(null);
+      };
+      audio.onerror = () => {
+        if (currentPttAudioRef.current === audio) currentPttAudioRef.current = null;
+        setPlayingPttId(null);
+      };
+      audio.play().catch((err) => {
+        console.warn('Error playing PTT message:', err);
+        setPlayingPttId(null);
+      });
+    } catch (err) {
+      console.warn('Error creating Audio for PTT:', err);
+      setPlayingPttId(null);
+    }
+  }, [playingPttId, stopCurrentPttAudio]);
+
+  // Cleanup PTT recording & playback on unmount
+  useEffect(() => {
+    return () => {
+      if (pttTimerIntervalRef.current) clearInterval(pttTimerIntervalRef.current);
+      if (pttMaxTimeoutRef.current) clearTimeout(pttMaxTimeoutRef.current);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach(t => t.stop());
+      }
+      stopCurrentPttAudio();
+    };
+  }, [stopCurrentPttAudio]);
+
+  // Declarative PTT Auto-Play Handler (plays newly received PTT audio immediately)
+  useEffect(() => {
+    messagesPrivate.forEach(msg => {
+      if (msg.isPtt && msg.audioData && msg.senderUsername !== loggedInUser.username && msg.id) {
+        if (!processedPttIdsRef.current.has(msg.id)) {
+          let msgTime = Date.now();
+          if (msg.timestamp) {
+            if (typeof msg.timestamp.toMillis === 'function') {
+              msgTime = msg.timestamp.toMillis();
+            } else if (msg.timestamp.seconds) {
+              msgTime = msg.timestamp.seconds * 1000;
+            }
+          }
+
+          if (msgTime > sessionStartTime.current - 5000) {
+            enqueueIncomingPtt(msg);
+          } else {
+            // Mark historical PTT messages as already processed so they don't auto-play on login
+            processedPttIdsRef.current.add(msg.id);
+          }
+        }
+      }
+    });
+  }, [messagesPrivate, loggedInUser.username, enqueueIncomingPtt]);
 
   // Preload sounds immediately on mount
   useEffect(() => {
@@ -811,6 +1037,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
             if (newMsg.isNudge) {
               showChatNudgeNotification(newMsg.senderName || newMsg.senderUsername);
               triggerNudge(newMsg.senderUsername, false);
+            } else if (newMsg.isPtt && newMsg.audioData) {
+              enqueueIncomingPtt({ ...newMsg, id: change.doc.id });
             } else {
               playedNotification = true;
               notificationMsg = newMsg;
@@ -825,7 +1053,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       isFirstLoadPrivate.current = false;
     });
     return () => unsubscribe();
-  }, [loggedInUser.username, triggerNudge]);
+  }, [loggedInUser.username, triggerNudge, enqueueIncomingPtt]);
 
   // High-frequency watchdog for rapid background/locked message and nudge detection
   useEffect(() => {
@@ -857,6 +1085,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                 if (msg.isNudge) {
                   showChatNudgeNotification(msg.senderName || msg.senderUsername);
                   triggerNudge(msg.senderUsername, false);
+                } else if (msg.isPtt && msg.audioData) {
+                  enqueueIncomingPtt(msg);
                 } else {
                   showChatMessageNotification(msg.senderName, msg.text);
                 }
@@ -869,8 +1099,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       }
     };
 
-    const interval = setInterval(pollIncoming, 2000);
-
+    // Only poll on mobile app resume from background; real-time onSnapshot handles active sessions without wasted 2s polling
     let appStateSub: any = null;
     try {
       CapApp.addListener('appStateChange', (state) => {
@@ -879,15 +1108,14 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         }
       }).then(handle => {
         appStateSub = handle;
-      }).catch(() => {});
-    } catch (e) {}
+      }).catch(() => { });
+    } catch (e) { }
 
     return () => {
       isCancelled = true;
-      clearInterval(interval);
       if (appStateSub && appStateSub.remove) appStateSub.remove();
     };
-  }, [loggedInUser.username, triggerNudge]);
+  }, [loggedInUser.username, triggerNudge, enqueueIncomingPtt]);
 
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
@@ -927,6 +1155,203 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     }
   };
 
+  const sendPttMessage = async (audioData: string, durationSec: number, partnerUsername: string) => {
+    setIsSendingPtt(true);
+    try {
+      const sharedId = Date.now().toString() + Math.random().toString(36).substring(2);
+      const payload: any = {
+        text: `🎙️ Audio PTT (${durationSec}s)`,
+        senderName: myProfile.visibleName || loggedInUser.fullName,
+        senderUsername: loggedInUser.username,
+        receiverUsername: partnerUsername,
+        senderProfession: loggedInUser.profession,
+        senderBox: computerBox,
+        senderSector: computerSector,
+        isNudge: false,
+        isPtt: true,
+        audioData,
+        audioDuration: durationSec,
+        timestamp: serverTimestamp(),
+        status: 'sent',
+        sharedId
+      };
+
+      // Write to Partner's inbox
+      await setDoc(doc(db, 'inbox', partnerUsername, 'messages', sharedId), payload);
+      // Write to My Inbox
+      await setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', sharedId), payload);
+    } catch (error: any) {
+      console.error("Error sending PTT message: ", error);
+      setPttError('Error al enviar audio PTT');
+      setTimeout(() => setPttError(null), 3000);
+    } finally {
+      setIsSendingPtt(false);
+    }
+  };
+
+  const stopPttRecording = useCallback(() => {
+    isPressingPttRef.current = false;
+    if (pttTimerIntervalRef.current) {
+      clearInterval(pttTimerIntervalRef.current);
+      pttTimerIntervalRef.current = null;
+    }
+    if (pttMaxTimeoutRef.current) {
+      clearTimeout(pttMaxTimeoutRef.current);
+      pttMaxTimeoutRef.current = null;
+    }
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch (e) {
+        console.warn('Error stopping MediaRecorder:', e);
+      }
+    } else if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
+    }
+    setIsRecordingPtt(false);
+    setPttRecordSeconds(0);
+  }, []);
+
+  const startPttRecording = useCallback(async () => {
+    if (!activeChannel.startsWith('private_') || isSendingPtt) return;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') return;
+
+    isPressingPttRef.current = true;
+    pttTargetChannelRef.current = activeChannel;
+    setPttError(null);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setPttError('Micrófono no disponible en este dispositivo');
+      setTimeout(() => setPttError(null), 3000);
+      isPressingPttRef.current = false;
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }
+      });
+
+      // If the user already released the button while waiting for mic permission/init
+      if (!isPressingPttRef.current) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ];
+      const mimeType = preferredTypes.find(
+        t => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)
+      ) || '';
+
+      const recorderOptions: MediaRecorderOptions = mimeType
+        ? { mimeType, audioBitsPerSecond: 24000 }
+        : { audioBitsPerSecond: 24000 };
+
+      const recorder = new MediaRecorder(stream, recorderOptions);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach(t => t.stop());
+          mediaStreamRef.current = null;
+        }
+        mediaRecorderRef.current = null;
+
+        const elapsedMs = Date.now() - pttStartTimeRef.current;
+        const durationSec = Math.max(1, Math.round(elapsedMs / 1000));
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+
+        if (elapsedMs < 250 || chunks.length === 0) {
+          setPttError('Mantén presionado PTT para hablar');
+          setTimeout(() => setPttError(null), 2200);
+          return;
+        }
+
+        playPttBeep('end');
+
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64Audio = reader.result as string;
+          if (!base64Audio) return;
+          if (base64Audio.length > 900000) {
+            setPttError('Audio demasiado largo (máx. 60s)');
+            setTimeout(() => setPttError(null), 3000);
+            return;
+          }
+          const targetChannel = pttTargetChannelRef.current;
+          if (targetChannel.startsWith('private_')) {
+            const partnerUsername = targetChannel.replace('private_', '');
+            sendPttMessage(base64Audio, durationSec, partnerUsername);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      playPttBeep('start');
+      pttStartTimeRef.current = Date.now();
+      setIsRecordingPtt(true);
+      setPttRecordSeconds(0);
+      recorder.start(100);
+
+      pttTimerIntervalRef.current = setInterval(() => {
+        const secs = Math.floor((Date.now() - pttStartTimeRef.current) / 1000);
+        setPttRecordSeconds(secs);
+      }, 250);
+
+      // Safety cap at 60 seconds so Firestore doc stays well under 1MB
+      pttMaxTimeoutRef.current = setTimeout(() => {
+        stopPttRecording();
+      }, 60000);
+    } catch (err: any) {
+      console.error('Error accessing microphone for PTT:', err);
+      isPressingPttRef.current = false;
+      setIsRecordingPtt(false);
+      setPttError('Permiso de micrófono denegado o no detectado');
+      setTimeout(() => setPttError(null), 3500);
+    }
+  }, [activeChannel, isSendingPtt, stopPttRecording]);
+
+  const handlePttPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { }
+    startPttRecording();
+  };
+
+  const handlePttPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch { }
+    stopPttRecording();
+  };
+
   const validateProfile = () => {
     const newErrors: Record<string, string> = {};
     if (!profileFullName.trim()) {
@@ -951,7 +1376,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         newErrors.confirmNewPassword = 'Las contraseñas no coinciden.';
       }
     }
-    
+
     setProfileErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -971,7 +1396,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         profilePictureUrl: profilePic,
       };
       const passToUpdate = (profileNewPassword && profileCurrentPassword === loggedInUser.password) ? profileNewPassword : undefined;
-      
+
       try {
         sessionStorage.setItem('loggedInUserFullName', updatedData.fullName);
         sessionStorage.setItem('loggedInUserRut', updatedData.rut || '');
@@ -983,7 +1408,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
           sessionStorage.setItem('loggedInUserPassword', passToUpdate);
           loggedInUser.password = passToUpdate;
         }
-        
+
         loggedInUser.fullName = updatedData.fullName;
         loggedInUser.rut = updatedData.rut;
         loggedInUser.cesfam = updatedData.cesfam;
@@ -1223,13 +1648,13 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     if (!timestamp) return '';
     const d = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
     const now = new Date();
-    
+
     const timeStr = d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-    
+
     if (d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) {
       return timeStr;
     } else {
-      const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+      const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
       return `${timeStr} - ${d.getDate()} ${months[d.getMonth()]}`;
     }
   };
@@ -1390,19 +1815,17 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     <>
       {/* Floating Buttons removed (now in header) */}
 
-      {/* Auxiliary Windows */}
+      {/* Auxiliary Windows (mounted only when open; NotesWindow & CalculatorWindow are mounted globally in App.tsx) */}
       {!isLowResources && (
         <>
-          <SSVBrowserWindow isOpen={isSSVBrowserOpen} onClose={() => setIsSSVBrowserOpen(false)} onOpen={() => setIsSSVBrowserOpen(true)} />
-          <GmailWindow isOpen={isGmailOpen} onMinimize={() => setIsGmailOpen(false)} />
+          {isSSVBrowserOpen && <SSVBrowserWindow isOpen={isSSVBrowserOpen} onClose={() => setIsSSVBrowserOpen(false)} onOpen={() => setIsSSVBrowserOpen(true)} />}
+          {isGmailOpen && <GmailWindow isOpen={isGmailOpen} onMinimize={() => setIsGmailOpen(false)} />}
         </>
       )}
-      <NotesWindow isOpen={isNotesOpen} onClose={() => setIsNotesOpen(false)} username={loggedInUser.username} />
-      <CalculatorWindow isOpen={isCalcOpen} onClose={() => setIsCalcOpen(false)} />
 
       {/* Main Animated Messenger Box */}
       <div
-        className={isDedicatedTab 
+        className={isDedicatedTab
           ? "w-full h-full flex flex-col bg-[#E3EFFE] dark:bg-[#16161E] overflow-hidden select-none border-0 rounded-none shadow-none"
           : `hidden md:flex fixed bottom-0 right-0 md:right-6 z-50 border border-slate-300 dark:border-[#2E303E] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] transition-all duration-300 ease-in-out overflow-hidden ${isShaking ? 'animate-shake' : ''} ${isOpen ? 'w-full md:w-[360px] h-[520px] rounded-t-2xl bg-[#E3EFFE] dark:bg-[#1A1B26] border-[#7A96DF] dark:border-[#2E303E]' : 'w-full md:w-[360px] h-12 rounded-t-xl cursor-pointer bg-white hover:bg-slate-50 dark:bg-[#1A1B26] dark:hover:bg-[#1E1F2A]'}`}
         onClick={(!isOpen && !isDedicatedTab) ? () => { setIsOpen(true); setIsProfileExpanded(false); setUnreadCount(0); } : undefined}
@@ -1413,7 +1836,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
             {/* Header of Profile Panel */}
             <div className="bg-white p-3 h-12 flex justify-between items-center text-slate-800 shadow-sm border-b border-slate-100 shrink-0">
               <h3 className="font-bold text-sm text-shadow-sm truncate">Mi Perfil de Usuario</h3>
-              <button 
+              <button
                 onClick={() => setIsProfileExpanded(false)}
                 className="text-slate-400 hover:text-slate-800 transition-colors p-1.5 rounded hover:bg-slate-100 cursor-pointer flex items-center justify-center shrink-0"
                 title="Cerrar perfil"
@@ -1437,9 +1860,9 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                   </div>
                   <label className="cursor-pointer text-[9px] font-black text-sky-600 hover:text-sky-700 uppercase tracking-wider text-center">
                     <span>Cambiar foto</span>
-                    <input 
-                      type="file" 
-                      accept="image/*" 
+                    <input
+                      type="file"
+                      accept="image/*"
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
@@ -1465,26 +1888,26 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                           };
                           reader.readAsDataURL(file);
                         }
-                      }} 
+                      }}
                     />
                   </label>
                 </div>
                 <div className="flex-grow space-y-2">
                   <div>
                     <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1 tracking-wider">Nombre visible (apodo)</label>
-                    <input 
-                      type="text" 
-                      value={profileVisibleName} 
-                      onChange={(e) => setProfileVisibleName(e.target.value)} 
+                    <input
+                      type="text"
+                      value={profileVisibleName}
+                      onChange={(e) => setProfileVisibleName(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded text-xs text-black outline-none focus:bg-white focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-all font-sans"
                     />
                   </div>
                   <div>
                     <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1 tracking-wider">Mensaje de Estado</label>
-                    <input 
-                      type="text" 
-                      value={profileStatus} 
-                      onChange={(e) => setProfileStatus(e.target.value)} 
+                    <input
+                      type="text"
+                      value={profileStatus}
+                      onChange={(e) => setProfileStatus(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded text-xs text-black outline-none focus:bg-white focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-all font-sans"
                       placeholder="Disponible"
                     />
@@ -1498,23 +1921,29 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                 <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden shadow-sm">
                   {[
                     { value: 'online', label: 'Disponible', desc: 'En línea', icon: <div className="w-3.5 h-3.5 rounded-full bg-emerald-600"></div> },
-                    { value: 'away', label: 'Ausente', desc: 'Temporalmente inactivo', icon: (
-                      <svg className="w-3.5 h-3.5 text-amber-500 fill-current" viewBox="0 0 24 24">
-                        <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z"/>
-                      </svg>
-                    )},
-                    { value: 'dnd', label: 'No molestar', desc: 'No recibirás notificaciones de escritorio', icon: (
-                      <svg className="w-3.5 h-3.5 text-rose-600 fill-current" viewBox="0 0 24 24">
-                        <circle cx="12" cy="12" r="10" />
-                        <rect x="6" y="11" width="12" height="2" fill="white" rx="0.5" />
-                      </svg>
-                    )},
-                    { value: 'invisible', label: 'Invisible', desc: 'Aparecerás Desconectado', icon: (
-                      <svg className="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                        <circle cx="12" cy="12" r="8" />
-                        <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                      </svg>
-                    )}
+                    {
+                      value: 'away', label: 'Ausente', desc: 'Temporalmente inactivo', icon: (
+                        <svg className="w-3.5 h-3.5 text-amber-500 fill-current" viewBox="0 0 24 24">
+                          <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z" />
+                        </svg>
+                      )
+                    },
+                    {
+                      value: 'dnd', label: 'No molestar', desc: 'No recibirás notificaciones de escritorio', icon: (
+                        <svg className="w-3.5 h-3.5 text-rose-600 fill-current" viewBox="0 0 24 24">
+                          <circle cx="12" cy="12" r="10" />
+                          <rect x="6" y="11" width="12" height="2" fill="white" rx="0.5" />
+                        </svg>
+                      )
+                    },
+                    {
+                      value: 'invisible', label: 'Invisible', desc: 'Aparecerás Desconectado', icon: (
+                        <svg className="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                          <circle cx="12" cy="12" r="8" />
+                          <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+                        </svg>
+                      )
+                    }
                   ].map(opt => (
                     <button
                       key={opt.value}
@@ -1545,15 +1974,15 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
               {/* Submit buttons */}
               <div className="flex gap-2 pt-3 border-t border-slate-200/60 justify-end">
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={() => setIsProfileExpanded(false)}
                   className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded border border-slate-300 text-xs transition-all cursor-pointer"
                 >
                   Cancelar
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   onClick={handleProfileSubmit}
                   className="px-4 py-1.5 bg-gradient-to-b from-sky-500 to-sky-600 text-white font-bold rounded hover:from-sky-400 hover:to-sky-500 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-sky-500 shadow-md text-xs transition-all cursor-pointer"
                 >
@@ -1566,253 +1995,253 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
         {(!isOpen || !isProfileExpanded) && (
           <div className={`flex flex-col h-full w-full ${isDedicatedTab ? 'flex-1' : 'md:w-[360px]'} shrink-0`}>
-          {/* Unified Header: Visible when closed, or when open and in list pane (hidden on mobile dedicated tab) */}
-          {(!isOpen || currentPane === 'list') && !isDedicatedTab && (
-            <div
-              onClick={(!isOpen && !isDedicatedTab) ? () => { setIsOpen(true); setIsProfileExpanded(false); setUnreadCount(0); } : undefined}
-              className={`px-3 h-12 flex justify-between items-center shrink-0 select-none ${(!isOpen && !isDedicatedTab) ? 'w-full h-full bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] dark:from-[#16161E] dark:to-[#1A1B26] dark:text-white' : 'border-b border-[#a6c1e3] dark:border-[#2E303E] bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] dark:from-[#16161E] dark:to-[#1A1B26] dark:text-white'}`}
-            >
-              <div 
-                className="flex items-center gap-2.5 cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isDedicatedTab) return;
-                  if (isOpen) {
-                    setIsOpen(false);
-                  } else {
-                    setIsOpen(true);
-                    setIsProfileExpanded(false);
-                    setUnreadCount(0);
-                  }
-                }}
+            {/* Unified Header: Visible when closed, or when open and in list pane (hidden on mobile dedicated tab) */}
+            {(!isOpen || currentPane === 'list') && !isDedicatedTab && (
+              <div
+                onClick={(!isOpen && !isDedicatedTab) ? () => { setIsOpen(true); setIsProfileExpanded(false); setUnreadCount(0); } : undefined}
+                className={`px-3 h-12 flex justify-between items-center shrink-0 select-none ${(!isOpen && !isDedicatedTab) ? 'w-full h-full bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] dark:from-[#16161E] dark:to-[#1A1B26] dark:text-white' : 'border-b border-[#a6c1e3] dark:border-[#2E303E] bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] dark:from-[#16161E] dark:to-[#1A1B26] dark:text-white'}`}
               >
-                <div 
-                  className="relative w-8 h-8 rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center shrink-0"
-                >
-                  <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-                    {loggedInUser.profilePictureUrl ? (
-                      <img src={loggedInUser.profilePictureUrl} className="w-full h-full object-cover" alt="Avatar" />
-                    ) : (
-                      <LinkedInDefaultAvatar />
-                    )}
-                  </div>
-                  {renderStatusBadge(myProfile.presenceStatus, "border-2 border-white")}
-                </div>
-                <span className="font-bold text-slate-800 text-[14px] tracking-wide select-none">Mensajes</span>
-                {(unreadCount > 0 || unreadTransfersCount > 0) && !isOpen && (
-                  <span className="bg-red-500 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 shadow leading-none">
-                    {Math.max(unreadCount, unreadTransfersCount)}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1 text-slate-500">
-                <button
-                  className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
-                  title="Mi Perfil"
-                  onClick={(e) => { e.stopPropagation(); setIsProfileExpanded(prev => !prev); }}
-                >
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-[#5e5e5e] hover:text-slate-800">
-                    <path d="M12 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm-6 0c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm12 0c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5z" />
-                  </svg>
-                </button>
-                <button
-                  className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
-                  title="Nuevo mensaje"
+                <div
+                  className="flex items-center gap-2.5 cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (!isOpen) {
+                    if (isDedicatedTab) return;
+                    if (isOpen) {
+                      setIsOpen(false);
+                    } else {
                       setIsOpen(true);
+                      setIsProfileExpanded(false);
                       setUnreadCount(0);
                     }
-                    setIsProfileExpanded(false);
-                    setActiveTabSub('contactos');
-                    setSearchTerm('');
                   }}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                    <path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z" />
-                  </svg>
-                </button>
-                <button
-                  className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
-                  title={isOpen ? "Minimizar" : "Expandir"}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsOpen(!isOpen);
-                    setIsProfileExpanded(false);
-                    if (!isOpen) setUnreadCount(0);
-                  }}
-                >
-                  {isOpen ? (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  ) : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
-                      <polyline points="18 15 12 9 6 15" />
-                    </svg>
+                  <div
+                    className="relative w-8 h-8 rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center shrink-0"
+                  >
+                    <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                      {loggedInUser.profilePictureUrl ? (
+                        <img src={loggedInUser.profilePictureUrl} className="w-full h-full object-cover" alt="Avatar" />
+                      ) : (
+                        <LinkedInDefaultAvatar />
+                      )}
+                    </div>
+                    {renderStatusBadge(myProfile.presenceStatus, "border-2 border-white")}
+                  </div>
+                  <span className="font-bold text-slate-800 text-[14px] tracking-wide select-none">Mensajes</span>
+                  {(unreadCount > 0 || unreadTransfersCount > 0) && !isOpen && (
+                    <span className="bg-red-500 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 shadow leading-none">
+                      {Math.max(unreadCount, unreadTransfersCount)}
+                    </span>
                   )}
-                </button>
+                </div>
+                <div className="flex items-center gap-1 text-slate-500">
+                  <button
+                    className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
+                    title="Mi Perfil"
+                    onClick={(e) => { e.stopPropagation(); setIsProfileExpanded(prev => !prev); }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-[#5e5e5e] hover:text-slate-800">
+                      <path d="M12 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm-6 0c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm12 0c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5z" />
+                    </svg>
+                  </button>
+                  <button
+                    className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
+                    title="Nuevo mensaje"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isOpen) {
+                        setIsOpen(true);
+                        setUnreadCount(0);
+                      }
+                      setIsProfileExpanded(false);
+                      setActiveTabSub('contactos');
+                      setSearchTerm('');
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                      <path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z" />
+                    </svg>
+                  </button>
+                  <button
+                    className="hover:text-slate-900 p-1.5 rounded-full hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer"
+                    title={isOpen ? "Minimizar" : "Expandir"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsOpen(!isOpen);
+                      setIsProfileExpanded(false);
+                      if (!isOpen) setUnreadCount(0);
+                    }}
+                  >
+                    {isOpen ? (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-[#5e5e5e] hover:text-slate-800">
+                        <polyline points="18 15 12 9 6 15" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-        {/* List Pane View */}
-        {isOpen && currentPane === 'list' && (
-          <div className="flex-grow flex flex-col min-h-0 bg-[#E3EFFE]">
-            {/* Search messages bar */}
-            <div className={`px-3 py-2.5 shrink-0 ${isDedicatedTab ? 'bg-[#E3EFFE]' : 'bg-white'}`}>
-              <div className="flex items-center bg-white rounded-lg px-2.5 py-1.5 gap-2 border border-[#abc6e9] shadow-xs">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-slate-500">
-                  <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={activeTabSub === 'mensajes' ? "Buscar conversaciones" : "Buscar contactos"}
-                  className="w-full text-xs outline-none bg-transparent text-slate-800 placeholder-slate-500 font-medium"
-                />
-                <button className="text-slate-500 hover:text-slate-700 transition-colors p-0.5">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                    <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
-                    <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
-                    <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
-                    <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+            {/* List Pane View */}
+            {isOpen && currentPane === 'list' && (
+              <div className="flex-grow flex flex-col min-h-0 bg-[#E3EFFE]">
+                {/* Search messages bar */}
+                <div className={`px-3 py-2.5 shrink-0 ${isDedicatedTab ? 'bg-[#E3EFFE]' : 'bg-white'}`}>
+                  <div className="flex items-center bg-white rounded-lg px-2.5 py-1.5 gap-2 border border-[#abc6e9] shadow-xs">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-slate-500">
+                      <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder={activeTabSub === 'mensajes' ? "Buscar conversaciones" : "Buscar contactos"}
+                      className="w-full text-xs outline-none bg-transparent text-slate-800 placeholder-slate-500 font-medium"
+                    />
+                    <button className="text-slate-500 hover:text-slate-700 transition-colors p-0.5">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                        <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+                        <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+                        <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+                        <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
 
-            {/* Sub Tabs: Mensajes vs Contactos */}
-            <div className="flex border-b border-[#abc6e9] text-xs font-semibold text-[#183c7d] bg-[#f0f5fc] shrink-0 select-none">
-              <button
-                onClick={() => setActiveTabSub('mensajes')}
-                className={`flex-1 py-2.5 text-center transition-all cursor-pointer ${activeTabSub === 'mensajes' ? 'text-[#183c7d] border-b-2 border-[#183c7d] font-bold bg-[#cbdffb]/40' : 'hover:bg-slate-50/50'}`}
-              >
-                Mensajes
-              </button>
-              <button
-                onClick={() => setActiveTabSub('contactos')}
-                className={`flex-1 py-2.5 text-center transition-all cursor-pointer ${activeTabSub === 'contactos' ? 'text-[#183c7d] border-b-2 border-[#183c7d] font-bold bg-[#cbdffb]/40' : 'hover:bg-slate-50/50'}`}
-              >
-                Contactos
-              </button>
-            </div>
+                {/* Sub Tabs: Mensajes vs Contactos */}
+                <div className="flex border-b border-[#abc6e9] text-xs font-semibold text-[#183c7d] bg-[#f0f5fc] shrink-0 select-none">
+                  <button
+                    onClick={() => setActiveTabSub('mensajes')}
+                    className={`flex-1 py-2.5 text-center transition-all cursor-pointer ${activeTabSub === 'mensajes' ? 'text-[#183c7d] border-b-2 border-[#183c7d] font-bold bg-[#cbdffb]/40' : 'hover:bg-slate-50/50'}`}
+                  >
+                    Mensajes
+                  </button>
+                  <button
+                    onClick={() => setActiveTabSub('contactos')}
+                    className={`flex-1 py-2.5 text-center transition-all cursor-pointer ${activeTabSub === 'contactos' ? 'text-[#183c7d] border-b-2 border-[#183c7d] font-bold bg-[#cbdffb]/40' : 'hover:bg-slate-50/50'}`}
+                  >
+                    Contactos
+                  </button>
+                </div>
 
-            {/* Scrollable list body */}
-            <div className="flex-1 overflow-y-auto min-h-0 bg-white border border-[#abc6e9] rounded-lg m-2">
-              <div className="divide-y divide-slate-100">
-                  {/* PESTAÑA: MENSAJES (Grupo General + usuarios con quienes hay conversación) */}
-                  {activeTabSub === 'mensajes' && (
-                    <>
-                      {/* Canal Especial: Archivos recibidos (encima de Grupo General) */}
-                      {(!isSearching || normalizeText("Archivos recibidos").includes(normalizeText(searchTerm))) && (
-                        <div
-                          onClick={() => {
-                            setActiveChannel('archivos_recibidos');
-                            setCurrentPane('chat');
-                          }}
-                          className={`flex items-center space-x-3 p-3 transition-colors cursor-pointer bg-white hover:bg-slate-50 border-b border-slate-100 border-l-4 ${activeChannel === 'archivos_recibidos' ? 'border-l-indigo-600 bg-indigo-50/20' : 'border-l-transparent'}`}
-                        >
-                          <div className="relative shrink-0 flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 to-sky-500 shadow-sm border border-indigo-500 text-white">
-                            <Download className="w-5 h-5" strokeWidth={2.3} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex justify-between items-baseline">
-                              <h4 className="text-xs font-bold text-slate-800 truncate flex items-center gap-1.5">
-                                <span>Archivos recibidos</span>
-                                <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1 py-0.2 rounded">
-                                  Teléfono
-                                </span>
-                              </h4>
-                              {lastReceivedTransfer && (
-                                <span className="text-[9px] text-slate-400 font-medium shrink-0 ml-1">
-                                  {formatLastMessageDateTime(lastReceivedTransfer.timestamp)}
-                                </span>
-                              )}
+                {/* Scrollable list body */}
+                <div className="flex-1 overflow-y-auto min-h-0 bg-white border border-[#abc6e9] rounded-lg m-2">
+                  <div className="divide-y divide-slate-100">
+                    {/* PESTAÑA: MENSAJES (Grupo General + usuarios con quienes hay conversación) */}
+                    {activeTabSub === 'mensajes' && (
+                      <>
+                        {/* Canal Especial: Archivos recibidos (encima de Grupo General) */}
+                        {(!isSearching || normalizeText("Archivos recibidos").includes(normalizeText(searchTerm))) && (
+                          <div
+                            onClick={() => {
+                              setActiveChannel('archivos_recibidos');
+                              setCurrentPane('chat');
+                            }}
+                            className={`flex items-center space-x-3 p-3 transition-colors cursor-pointer bg-white hover:bg-slate-50 border-b border-slate-100 border-l-4 ${activeChannel === 'archivos_recibidos' ? 'border-l-indigo-600 bg-indigo-50/20' : 'border-l-transparent'}`}
+                          >
+                            <div className="relative shrink-0 flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-tr from-indigo-600 to-sky-500 shadow-sm border border-indigo-500 text-white">
+                              <Download className="w-5 h-5" strokeWidth={2.3} />
                             </div>
-                            <div className="flex justify-between items-center mt-0.5">
-                              <p className="text-[10px] text-slate-500 truncate pr-2">
-                                {lastReceivedTransfer ? (
-                                  lastReceivedTransfer.files?.length > 0 
-                                    ? `📎 ${lastReceivedTransfer.files.length} archivo(s): ${lastReceivedTransfer.files.map(f => f.name).join(', ')}`
-                                    : (lastReceivedTransfer.text || 'Transferencia recibida')
-                                ) : (
-                                  'Archivos enviados desde tu teléfono'
+                            <div className="flex-1 min-w-0">
+                              <div className="flex justify-between items-baseline">
+                                <h4 className="text-xs font-bold text-slate-800 truncate flex items-center gap-1.5">
+                                  <span>Archivos recibidos</span>
+                                  <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1 py-0.2 rounded">
+                                    Teléfono
+                                  </span>
+                                </h4>
+                                {lastReceivedTransfer && (
+                                  <span className="text-[9px] text-slate-400 font-medium shrink-0 ml-1">
+                                    {formatLastMessageDateTime(lastReceivedTransfer.timestamp)}
+                                  </span>
                                 )}
-                              </p>
-                              {unreadTransfersCount > 0 && (
-                                <span className="bg-emerald-600 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 leading-none shadow-sm shrink-0 border border-white animate-pulse">
-                                  {unreadTransfersCount}
-                                </span>
-                              )}
+                              </div>
+                              <div className="flex justify-between items-center mt-0.5">
+                                <p className="text-[10px] text-slate-500 truncate pr-2">
+                                  {lastReceivedTransfer ? (
+                                    lastReceivedTransfer.files?.length > 0
+                                      ? `📎 ${lastReceivedTransfer.files.length} archivo(s): ${lastReceivedTransfer.files.map(f => f.name).join(', ')}`
+                                      : (lastReceivedTransfer.text || 'Transferencia recibida')
+                                  ) : (
+                                    'Archivos enviados desde tu teléfono'
+                                  )}
+                                </p>
+                                {unreadTransfersCount > 0 && (
+                                  <span className="bg-emerald-600 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 leading-none shadow-sm shrink-0 border border-white animate-pulse">
+                                    {unreadTransfersCount}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {/* Grupo General */}
-                      {(!isSearching || normalizeText("Grupo General").includes(normalizeText(searchTerm))) && (
-                        <div
-                          onClick={() => {
-                            setActiveChannel('general');
-                            setCurrentPane('chat');
-                          }}
-                          className={`flex items-center space-x-3 p-3 transition-colors cursor-pointer bg-white hover:bg-slate-50 border-b border-slate-100 border-l-4 ${activeChannel === 'general' ? 'border-l-emerald-600 bg-emerald-50/10' : 'border-l-transparent'}`}
-                        >
-                          <div className="relative shrink-0 flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-tr from-[#0078d7] via-[#0288d1] to-[#26a69a] shadow-sm border border-sky-600 text-white">
-                            {/* WLM Duo Buddy Icon */}
-                            <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                              {/* Left Buddy (Green MSN buddy) */}
-                              <circle cx="8" cy="7.5" r="2.8" fill="#4ade80" />
-                              <path d="M2.5 17.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5v1h-11v-1z" fill="#4ade80" />
-                              {/* Right Buddy (White/Blue MSN buddy) */}
-                              <circle cx="15.8" cy="7" r="3" fill="#ffffff" />
-                              <path d="M10 17c0-3 2.6-5.5 5.8-5.5s5.8 2.5 5.8 5.5v1.5H10V17z" fill="#ffffff" />
-                            </svg>
-                            <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white bg-emerald-600"></div>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            {(() => {
-                              const lastGeneralMsg = messagesGeneral[messagesGeneral.length - 1];
-                              const unreadCount = channelUnread['general']?.count || 0;
-                              return (
-                                <>
-                                  <div className="flex justify-between items-baseline">
-                                    <h4 className="text-xs font-bold text-slate-800 truncate">Grupo General</h4>
-                                    {lastGeneralMsg && (
-                                      <span className="text-[9px] text-slate-400 font-medium shrink-0 ml-1">
-                                        {formatLastMessageDateTime(lastGeneralMsg.timestamp)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex justify-between items-center mt-0.5">
-                                    <p className="text-[10px] text-slate-500 truncate pr-2">
-                                      {lastGeneralMsg ? (
-                                        <>
-                                          <span className="font-semibold">{lastGeneralMsg.senderUsername === loggedInUser.username ? 'Tú' : lastGeneralMsg.senderName}:</span> {lastGeneralMsg.isNudge ? '📢 Zumbido' : lastGeneralMsg.text}
-                                        </>
-                                      ) : (
-                                        'Chat con todo el equipo médico'
+                        {/* Grupo General */}
+                        {(!isSearching || normalizeText("Grupo General").includes(normalizeText(searchTerm))) && (
+                          <div
+                            onClick={() => {
+                              setActiveChannel('general');
+                              setCurrentPane('chat');
+                            }}
+                            className={`flex items-center space-x-3 p-3 transition-colors cursor-pointer bg-white hover:bg-slate-50 border-b border-slate-100 border-l-4 ${activeChannel === 'general' ? 'border-l-emerald-600 bg-emerald-50/10' : 'border-l-transparent'}`}
+                          >
+                            <div className="relative shrink-0 flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-tr from-[#0078d7] via-[#0288d1] to-[#26a69a] shadow-sm border border-sky-600 text-white">
+                              {/* WLM Duo Buddy Icon */}
+                              <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                {/* Left Buddy (Green MSN buddy) */}
+                                <circle cx="8" cy="7.5" r="2.8" fill="#4ade80" />
+                                <path d="M2.5 17.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5v1h-11v-1z" fill="#4ade80" />
+                                {/* Right Buddy (White/Blue MSN buddy) */}
+                                <circle cx="15.8" cy="7" r="3" fill="#ffffff" />
+                                <path d="M10 17c0-3 2.6-5.5 5.8-5.5s5.8 2.5 5.8 5.5v1.5H10V17z" fill="#ffffff" />
+                              </svg>
+                              <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white bg-emerald-600"></div>
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              {(() => {
+                                const lastGeneralMsg = messagesGeneral[messagesGeneral.length - 1];
+                                const unreadCount = channelUnread['general']?.count || 0;
+                                return (
+                                  <>
+                                    <div className="flex justify-between items-baseline">
+                                      <h4 className="text-xs font-bold text-slate-800 truncate">Grupo General</h4>
+                                      {lastGeneralMsg && (
+                                        <span className="text-[9px] text-slate-400 font-medium shrink-0 ml-1">
+                                          {formatLastMessageDateTime(lastGeneralMsg.timestamp)}
+                                        </span>
                                       )}
-                                    </p>
-                                    {unreadCount > 0 && (
-                                      <span className="bg-red-500 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 leading-none shadow-sm shrink-0 border border-white">
-                                        {unreadCount}
-                                      </span>
-                                    )}
-                                  </div>
-                                </>
-                              );
-                            })()}
+                                    </div>
+                                    <div className="flex justify-between items-center mt-0.5">
+                                      <p className="text-[10px] text-slate-500 truncate pr-2">
+                                        {lastGeneralMsg ? (
+                                          <>
+                                            <span className="font-semibold">{lastGeneralMsg.senderUsername === loggedInUser.username ? 'Tú' : lastGeneralMsg.senderName}:</span> {lastGeneralMsg.isNudge ? '📢 Zumbido' : lastGeneralMsg.text}
+                                          </>
+                                        ) : (
+                                          'Chat con todo el equipo médico'
+                                        )}
+                                      </p>
+                                      {unreadCount > 0 && (
+                                        <span className="bg-red-500 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 leading-none shadow-sm shrink-0 border border-white">
+                                          {unreadCount}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </>
+                                );
+                              })()}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )}
 
-                      {/* Lista de usuarios con conversaciones privadas */}
-                      {messagePartnersList.map(user => {
+                        {/* Lista de usuarios con conversaciones privadas */}
+                        {messagePartnersList.map(user => {
                           const unread = getUnreadForUser(user.id);
                           const lastPrivateMsg = getLastPrivateMessage(user.id);
                           const presence = getUserPresenceStatus(user.id);
@@ -1884,18 +2313,18 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                           );
                         })}
 
-                      {messagePartnersList.length === 0 && (
-                        <div className="p-8 text-center text-xs text-slate-400">
-                          No tienes conversaciones activas. Haz clic en "Contactos" para iniciar un chat.
-                        </div>
-                      )}
-                    </>
-                  )}
+                        {messagePartnersList.length === 0 && (
+                          <div className="p-8 text-center text-xs text-slate-400">
+                            No tienes conversaciones activas. Haz clic en "Contactos" para iniciar un chat.
+                          </div>
+                        )}
+                      </>
+                    )}
 
-                  {/* PESTAÑA: CONTACTOS (Todos los usuarios con su estado debajo del nombre) */}
-                  {activeTabSub === 'contactos' && (
-                    <>
-                      {allContactsList.map(user => {
+                    {/* PESTAÑA: CONTACTOS (Todos los usuarios con su estado debajo del nombre) */}
+                    {activeTabSub === 'contactos' && (
+                      <>
+                        {allContactsList.map(user => {
                           const unread = getUnreadForUser(user.id);
                           const presence = getUserPresenceStatus(user.id);
                           const isOnline = presence !== 'offline';
@@ -1944,526 +2373,599 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                             </div>
                           );
                         })}
-                      {allContactsList.length === 0 && (
-                        <div className="p-8 text-center text-xs text-slate-400">No se encontraron contactos.</div>
-                      )}
-                    </>
-                  )}
-                </div>
-            </div>
-            {/* Mobile Floating Action Button (FAB) for new chat */}
-            {isDedicatedTab && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTabSub('contactos');
-                  setSearchTerm('');
-                }}
-                className="fixed bottom-18 right-4 w-12 h-12 rounded-full bg-gradient-to-tr from-sky-600 to-sky-500 hover:from-sky-500 hover:to-sky-600 text-white shadow-lg flex items-center justify-center transition-all active:scale-90 z-30 cursor-pointer border border-sky-300/40"
-                title="Nuevo chat"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  <line x1="12" y1="8" x2="12" y2="14" />
-                  <line x1="9" y1="11" x2="15" y2="11" />
-                </svg>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Chat pane view */}
-        {isOpen && currentPane === 'chat' && (
-          <div className="flex-grow flex flex-col min-h-0 bg-white">
-            {/* Chat header */}
-            <div className="bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] p-3 h-12 flex justify-between items-center text-[#183c7d] border-b border-[#a6c1e3] shrink-0 select-none">
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <button
-                  onClick={() => {
-                    setCurrentPane('list');
-                    setShowContacts(false);
-                  }}
-                  className="text-slate-500 hover:bg-slate-100 p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer shrink-0 relative"
-                  title="Volver a la lista"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                    <line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" />
-                  </svg>
-                  {(unreadCount > 0 || unreadTransfersCount > 0) && (
-                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full ring-2 ring-white animate-pulse" />
-                  )}
-                </button>
-
-                {activeChannel === 'archivos_recibidos' ? (
-                  <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center text-white shrink-0 shadow-2xs">
-                    <Download className="w-4 h-4" strokeWidth={2.3} />
+                        {allContactsList.length === 0 && (
+                          <div className="p-8 text-center text-xs text-slate-400">No se encontraron contactos.</div>
+                        )}
+                      </>
+                    )}
                   </div>
-                ) : activeChannel === 'general' ? (
-                  <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#0078d7] via-[#0288d1] to-[#26a69a] flex items-center justify-center text-white shrink-0 shadow-2xs">
-                    <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-                      <circle cx="8" cy="7.5" r="2.8" fill="#4ade80" />
-                      <path d="M2.5 17.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5v1h-11v-1z" fill="#4ade80" />
-                      <circle cx="15.8" cy="7" r="3" fill="#ffffff" />
-                      <path d="M10 17c0-3 2.6-5.5 5.8-5.5s5.8 2.5 5.8 5.5v1.5H10V17z" fill="#ffffff" />
+                </div>
+                {/* Mobile Floating Action Button (FAB) for new chat */}
+                {isDedicatedTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTabSub('contactos');
+                      setSearchTerm('');
+                    }}
+                    className="fixed bottom-18 right-4 w-12 h-12 rounded-full bg-gradient-to-tr from-sky-600 to-sky-500 hover:from-sky-500 hover:to-sky-600 text-white shadow-lg flex items-center justify-center transition-all active:scale-90 z-30 cursor-pointer border border-sky-300/40"
+                    title="Nuevo chat"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      <line x1="12" y1="8" x2="12" y2="14" />
+                      <line x1="9" y1="11" x2="15" y2="11" />
                     </svg>
-                  </div>
-                ) : null}
-
-                <div className="min-w-0">
-                  <h3 className="font-bold text-sm text-shadow-sm truncate max-w-[170px]" title={chatTitle}>
-                    {chatTitle}
-                  </h3>
-                  <span className="text-[9px] text-slate-500 block -mt-0.5 truncate max-w-[210px]">
-                    {activeChannel === 'archivos_recibidos'
-                      ? 'Descargas / Recibidos desde PORTAL MÉDICO'
-                      : activeChannel.startsWith('private_')
-                        ? (onlineUsers.some(u => u.id === activeChannel.replace('private_', '')) ? 'En línea' : 'Desconectado')
-                        : 'Chat de grupo'}
-                  </span>
-                </div>
+                  </button>
+                )}
               </div>
-              <button
-                onClick={() => {
-                  setIsOpen(false);
-                  setUnreadCount(0);
-                }}
-                className="text-slate-400 hover:text-slate-800 transition-colors p-1.5 rounded hover:bg-slate-100 shrink-0 cursor-pointer"
-                title="Minimizar"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-            </div>
+            )}
 
-            {/* Messages body */}
-            <div className={isDedicatedTab 
-              ? "flex-1 p-3 overflow-y-auto space-y-3 bg-[#f0f4fc] min-h-0" 
-              : "flex-1 p-3 md:p-4 overflow-y-auto space-y-4 shadow-inner bg-white border border-sky-200 rounded-lg m-2 min-h-0"}>
-              {activeChannel === 'archivos_recibidos' ? (
-                receivedTransfers.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-                    <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mb-3 text-indigo-500 shadow-xs">
-                      <Download className="w-8 h-8" strokeWidth={2.2} />
-                    </div>
-                    <p className="text-sm font-bold text-slate-700">Sin archivos recibidos todavía</p>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
-                      En la app del teléfono, usa el botón <span className="font-semibold text-indigo-600">"Enviar a PC"</span>. Los archivos y textos se guardarán automáticamente en tu carpeta <strong className="text-slate-700">Descargas / Recibidos desde PORTAL MÉDICO</strong> de este equipo.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="p-3 bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 border border-indigo-200 rounded-xl text-xs text-slate-700 flex items-start gap-2.5 shadow-xs">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs font-bold">
+            {/* Chat pane view */}
+            {isOpen && currentPane === 'chat' && (
+              <div className="flex-grow flex flex-col min-h-0 bg-white">
+                {/* Chat header */}
+                <div className="bg-gradient-to-b from-[#e1ecfc] to-[#cbdffb] p-3 h-12 flex justify-between items-center text-[#183c7d] border-b border-[#a6c1e3] shrink-0 select-none">
+                  <div className="flex items-center space-x-2.5 min-w-0">
+                    <button
+                      onClick={() => {
+                        setCurrentPane('list');
+                        setShowContacts(false);
+                      }}
+                      className="text-slate-500 hover:bg-slate-100 p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer shrink-0 relative"
+                      title="Volver a la lista"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                        <line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" />
+                      </svg>
+                      {(unreadCount > 0 || unreadTransfersCount > 0) && (
+                        <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full ring-2 ring-white animate-pulse" />
+                      )}
+                    </button>
+
+                    {activeChannel === 'archivos_recibidos' ? (
+                      <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center text-white shrink-0 shadow-2xs">
                         <Download className="w-4 h-4" strokeWidth={2.3} />
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-indigo-950">Descarga automática en este PC</p>
-                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                          Los archivos y textos recibidos se guardan automáticamente en tu carpeta <strong className="text-indigo-900 font-semibold">Descargas / Recibidos desde PORTAL MÉDICO</strong> del equipo y se eliminan de la nube al descargarse para mantenerla libre.
+                    ) : activeChannel === 'general' ? (
+                      <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#0078d7] via-[#0288d1] to-[#26a69a] flex items-center justify-center text-white shrink-0 shadow-2xs">
+                        <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                          <circle cx="8" cy="7.5" r="2.8" fill="#4ade80" />
+                          <path d="M2.5 17.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5v1h-11v-1z" fill="#4ade80" />
+                          <circle cx="15.8" cy="7" r="3" fill="#ffffff" />
+                          <path d="M10 17c0-3 2.6-5.5 5.8-5.5s5.8 2.5 5.8 5.5v1.5H10V17z" fill="#ffffff" />
+                        </svg>
+                      </div>
+                    ) : null}
+
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-sm text-shadow-sm truncate max-w-[170px]" title={chatTitle}>
+                        {chatTitle}
+                      </h3>
+                      <span className="text-[9px] text-slate-500 block -mt-0.5 truncate max-w-[210px]">
+                        {activeChannel === 'archivos_recibidos'
+                          ? 'Descargas / Recibidos desde PORTAL MÉDICO'
+                          : activeChannel.startsWith('private_')
+                            ? (onlineUsers.some(u => u.id === activeChannel.replace('private_', '')) ? 'En línea' : 'Desconectado')
+                            : 'Chat de grupo'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setIsOpen(false);
+                      setUnreadCount(0);
+                    }}
+                    className="text-slate-400 hover:text-slate-800 transition-colors p-1.5 rounded hover:bg-slate-100 shrink-0 cursor-pointer"
+                    title="Minimizar"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Messages body */}
+                <div className={isDedicatedTab
+                  ? "flex-1 p-3 overflow-y-auto space-y-3 bg-[#f0f4fc] min-h-0"
+                  : "flex-1 p-3 md:p-4 overflow-y-auto space-y-4 shadow-inner bg-white border border-sky-200 rounded-lg m-2 min-h-0"}>
+                  {activeChannel === 'archivos_recibidos' ? (
+                    receivedTransfers.length === 0 ? (
+                      <div className="h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+                        <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mb-3 text-indigo-500 shadow-xs">
+                          <Download className="w-8 h-8" strokeWidth={2.2} />
+                        </div>
+                        <p className="text-sm font-bold text-slate-700">Sin archivos recibidos todavía</p>
+                        <p className="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
+                          En la app del teléfono, usa el botón <span className="font-semibold text-indigo-600">"Enviar a PC"</span>. Los archivos y textos se guardarán automáticamente en tu carpeta <strong className="text-slate-700">Descargas / Recibidos desde PORTAL MÉDICO</strong> de este equipo.
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {typeof window !== 'undefined' && 'showDirectoryPicker' in window && !hasNativeFolderAccess() && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await setBrowserDownloadFolder();
-                              if (ok) alert('Carpeta vinculada con éxito. Los archivos se guardarán directamente en "Recibidos desde PORTAL MÉDICO".');
-                            }}
-                            className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
-                            title="Vincular la carpeta Descargas en el navegador"
-                          >
-                            📁 Vincular carpeta
-                          </button>
-                        )}
-                        <button
-                          onClick={handleClearAllTransfers}
-                          className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-white hover:bg-rose-600 border border-rose-200 hover:border-rose-600 rounded-lg transition-colors cursor-pointer shrink-0"
-                        >
-                          Vaciar historial
-                        </button>
-                      </div>
-                    </div>
-
-                    {receivedTransfers.map((item) => {
-                      const itemDate = new Date(item.timestamp || Date.now());
-                      const fechaStr = itemDate.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-                      const horaStr = itemDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' hrs';
-
-                      return (
-                        <div key={item.id} className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden transition-all hover:border-indigo-200">
-                          {/* Header with clear Fecha and Hora */}
-                          <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
-                              <div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-bold text-slate-800">
-                                    Recibido desde {item.senderFullName || item.senderUsername}
-                                  </span>
-                                  <span className="text-[10px] text-slate-400 font-normal">(@{item.senderUsername})</span>
-                                </div>
-                                <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium mt-0.5">
-                                  <span className="font-semibold text-slate-700">📅 Fecha: {fechaStr}</span>
-                                  <span className="text-slate-300">•</span>
-                                  <span className="font-semibold text-slate-700">⏰ Hora: {horaStr}</span>
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                                <Check className="w-3 h-3 text-emerald-600" />
-                                Guardado en Descargas / Recibidos desde PORTAL MÉDICO
-                              </span>
-                              <button
-                                onClick={() => handleDeleteTransfer(item.id)}
-                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
-                                title="Eliminar de este historial"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="p-3 bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 border border-indigo-200 rounded-xl text-xs text-slate-700 flex items-start gap-2.5 shadow-xs">
+                          <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs font-bold">
+                            <Download className="w-4 h-4" strokeWidth={2.3} />
                           </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-indigo-950">Descarga automática en este PC</p>
+                            <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                              Los archivos y textos recibidos se guardan automáticamente en tu carpeta <strong className="text-indigo-900 font-semibold">Descargas / Recibidos desde PORTAL MÉDICO</strong> del equipo y se eliminan de la nube al descargarse para mantenerla libre.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {typeof window !== 'undefined' && 'showDirectoryPicker' in window && !hasNativeFolderAccess() && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await setBrowserDownloadFolder();
+                                  if (ok) alert('Carpeta vinculada con éxito. Los archivos se guardarán directamente en "Recibidos desde PORTAL MÉDICO".');
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
+                                title="Vincular la carpeta Descargas en el navegador"
+                              >
+                                📁 Vincular carpeta
+                              </button>
+                            )}
+                            <button
+                              onClick={handleClearAllTransfers}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-white hover:bg-rose-600 border border-rose-200 hover:border-rose-600 rounded-lg transition-colors cursor-pointer shrink-0"
+                            >
+                              Vaciar historial
+                            </button>
+                          </div>
+                        </div>
 
-                          <div className="p-3.5 space-y-3">
-                            {/* Text Message (saved as .txt) */}
-                            {item.text && (
-                              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 relative group">
-                                <div className="flex items-center justify-between mb-1.5 pb-1 border-b border-slate-200/60">
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1">
-                                    <FileText className="w-3.5 h-3.5 text-indigo-600" />
-                                    Mensaje de texto (Guardado como .txt)
-                                  </span>
-                                  <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
-                                    <Check className="w-3 h-3" />
-                                    Descargado automáticamente
-                                  </span>
+                        {receivedTransfers.map((item) => {
+                          const itemDate = new Date(item.timestamp || Date.now());
+                          const fechaStr = itemDate.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                          const horaStr = itemDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' hrs';
+
+                          return (
+                            <div key={item.id} className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden transition-all hover:border-indigo-200">
+                              {/* Header with clear Fecha and Hora */}
+                              <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-bold text-slate-800">
+                                        Recibido desde {item.senderFullName || item.senderUsername}
+                                      </span>
+                                      <span className="text-[10px] text-slate-400 font-normal">(@{item.senderUsername})</span>
+                                    </div>
+                                    <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium mt-0.5">
+                                      <span className="font-semibold text-slate-700">📅 Fecha: {fechaStr}</span>
+                                      <span className="text-slate-300">•</span>
+                                      <span className="font-semibold text-slate-700">⏰ Hora: {horaStr}</span>
+                                    </div>
+                                  </div>
                                 </div>
-                                <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed select-text font-sans">
-                                  {item.text}
-                                </p>
-                                <div className="mt-2.5 flex items-center justify-end gap-2 pt-1 border-t border-slate-200/40">
+                                <div className="flex items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    Guardado en Descargas / Recibidos desde PORTAL MÉDICO
+                                  </span>
                                   <button
-                                    onClick={() => handleCopyText(item.text, item.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-indigo-600 bg-white border border-slate-200 rounded-md shadow-2xs hover:border-indigo-300 transition-colors cursor-pointer"
+                                    onClick={() => handleDeleteTransfer(item.id)}
+                                    className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                                    title="Eliminar de este historial"
                                   >
-                                    {copiedTextId === item.id ? (
-                                      <>
-                                        <Check className="w-3 h-3 text-emerald-600" />
-                                        <span className="text-emerald-700 font-semibold">Copiado</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="w-3 h-3" />
-                                        <span>Copiar texto</span>
-                                      </>
-                                    )}
-                                  </button>
-                                  <button
-                                    onClick={() => handleDownloadTextAsFile(item.text, item.timestamp, item.senderFullName || item.senderUsername)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:text-white hover:bg-indigo-600 bg-indigo-50 border border-indigo-200 hover:border-indigo-600 rounded-md shadow-2xs transition-colors cursor-pointer"
-                                    title="Descargar de nuevo como archivo .txt a Recibidos desde PORTAL MÉDICO"
-                                  >
-                                    <Download className="w-3 h-3" />
-                                    <span>Descargar .txt</span>
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
                               </div>
-                            )}
 
-                            {/* Attached Files (photos, pdf, etc.) */}
-                            {item.files && item.files.length > 0 && (
-                              <div className="space-y-2">
-                                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
-                                  Archivos adjuntos ({item.files.length})
-                                </span>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  {item.files.map((file) => {
-                                    const isImg = file.type?.startsWith('image/') || file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i);
-                                    return (
-                                      <div
-                                        key={file.id}
-                                        className="border border-slate-200 rounded-lg p-2 flex items-center gap-2.5 bg-slate-50/50 hover:bg-slate-50 transition-colors"
+                              <div className="p-3.5 space-y-3">
+                                {/* Text Message (saved as .txt) */}
+                                {item.text && (
+                                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 relative group">
+                                    <div className="flex items-center justify-between mb-1.5 pb-1 border-b border-slate-200/60">
+                                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1">
+                                        <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                                        Mensaje de texto (Guardado como .txt)
+                                      </span>
+                                      <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
+                                        <Check className="w-3 h-3" />
+                                        Descargado automáticamente
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed select-text font-sans">
+                                      {item.text}
+                                    </p>
+                                    <div className="mt-2.5 flex items-center justify-end gap-2 pt-1 border-t border-slate-200/40">
+                                      <button
+                                        onClick={() => handleCopyText(item.text, item.id)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-indigo-600 bg-white border border-slate-200 rounded-md shadow-2xs hover:border-indigo-300 transition-colors cursor-pointer"
                                       >
-                                        {isImg ? (
+                                        {copiedTextId === item.id ? (
+                                          <>
+                                            <Check className="w-3 h-3 text-emerald-600" />
+                                            <span className="text-emerald-700 font-semibold">Copiado</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="w-3 h-3" />
+                                            <span>Copiar texto</span>
+                                          </>
+                                        )}
+                                      </button>
+                                      <button
+                                        onClick={() => handleDownloadTextAsFile(item.text, item.timestamp, item.senderFullName || item.senderUsername)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:text-white hover:bg-indigo-600 bg-indigo-50 border border-indigo-200 hover:border-indigo-600 rounded-md shadow-2xs transition-colors cursor-pointer"
+                                        title="Descargar de nuevo como archivo .txt a Recibidos desde PORTAL MÉDICO"
+                                      >
+                                        <Download className="w-3 h-3" />
+                                        <span>Descargar .txt</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Attached Files (photos, pdf, etc.) */}
+                                {item.files && item.files.length > 0 && (
+                                  <div className="space-y-2">
+                                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                                      Archivos adjuntos ({item.files.length})
+                                    </span>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      {item.files.map((file) => {
+                                        const isImg = file.type?.startsWith('image/') || file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i);
+                                        return (
                                           <div
-                                            onClick={() => setViewingImageModal({ name: file.name, url: file.data })}
-                                            className="w-12 h-12 rounded-md bg-slate-200 overflow-hidden shrink-0 cursor-pointer border border-slate-300 hover:opacity-90 relative group"
-                                            title="Clic para ampliar"
+                                            key={file.id}
+                                            className="border border-slate-200 rounded-lg p-2 flex items-center gap-2.5 bg-slate-50/50 hover:bg-slate-50 transition-colors"
                                           >
-                                            <img src={file.data} alt={file.name} className="w-full h-full object-cover" />
-                                            <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                              <ExternalLink className="w-4 h-4 text-white" />
+                                            {isImg ? (
+                                              <div
+                                                onClick={() => setViewingImageModal({ name: file.name, url: file.data })}
+                                                className="w-12 h-12 rounded-md bg-slate-200 overflow-hidden shrink-0 cursor-pointer border border-slate-300 hover:opacity-90 relative group"
+                                                title="Clic para ampliar"
+                                              >
+                                                <img src={file.data} alt={file.name} className="w-full h-full object-cover" />
+                                                <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                  <ExternalLink className="w-4 h-4 text-white" />
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <div className="w-12 h-12 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                                                <FileText className="w-6 h-6" />
+                                              </div>
+                                            )}
+
+                                            <div className="flex-1 min-w-0">
+                                              <p className="text-xs font-semibold text-slate-800 truncate" title={file.name}>
+                                                {file.name}
+                                              </p>
+                                              <p className="text-[10px] text-slate-400">
+                                                {formatFileSize(file.size)}
+                                              </p>
+                                              <div className="mt-1 flex items-center gap-2">
+                                                {isImg && (
+                                                  <button
+                                                    onClick={() => setViewingImageModal({ name: file.name, url: file.data })}
+                                                    className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                                                  >
+                                                    Ver
+                                                  </button>
+                                                )}
+                                                <button
+                                                  onClick={() => triggerDownload(file.data, file.name)}
+                                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                                                  title="Descargar de nuevo a Recibidos desde PORTAL MÉDICO"
+                                                >
+                                                  <Download className="w-3 h-3" />
+                                                  Descargar
+                                                </button>
+                                              </div>
                                             </div>
                                           </div>
-                                        ) : (
-                                          <div className="w-12 h-12 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                                            <FileText className="w-6 h-6" />
-                                          </div>
-                                        )}
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : activeMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-slate-400 space-y-3">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-12 w-12 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                      </svg>
+                      <p className="text-xs font-semibold">No hay mensajes aún.</p>
+                    </div>
+                  ) : (
+                    activeMessages.map((msg, index) => {
+                      const prevMsg = index > 0 ? activeMessages[index - 1] : null;
+                      const isConsecutive = prevMsg && prevMsg.senderUsername === msg.senderUsername && !msg.isNudge && !prevMsg?.isNudge && (msg.timestamp?.toMillis ? msg.timestamp.toMillis() : 0) - (prevMsg.timestamp?.toMillis ? prevMsg.timestamp.toMillis() : 0) < 5 * 60 * 1000;
+                      const nextMsg = index < activeMessages.length - 1 ? activeMessages[index + 1] : null;
+                      const isNextConsecutive = nextMsg && nextMsg.senderUsername === msg.senderUsername && !msg.isNudge && !nextMsg?.isNudge && (nextMsg.timestamp?.toMillis ? nextMsg.timestamp.toMillis() : 0) - (msg.timestamp?.toMillis ? msg.timestamp.toMillis() : 0) < 5 * 60 * 1000;
 
-                                        <div className="flex-1 min-w-0">
-                                          <p className="text-xs font-semibold text-slate-800 truncate" title={file.name}>
-                                            {file.name}
-                                          </p>
-                                          <p className="text-[10px] text-slate-400">
-                                            {formatFileSize(file.size)}
-                                          </p>
-                                          <div className="mt-1 flex items-center gap-2">
-                                            {isImg && (
-                                              <button
-                                                onClick={() => setViewingImageModal({ name: file.name, url: file.data })}
-                                                className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                                              >
-                                                Ver
-                                              </button>
-                                            )}
-                                            <button
-                                              onClick={() => triggerDownload(file.data, file.name)}
-                                              className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded cursor-pointer transition-colors"
-                                              title="Descargar de nuevo a Recibidos desde PORTAL MÉDICO"
-                                            >
-                                              <Download className="w-3 h-3" />
-                                              Descargar
-                                            </button>
-                                          </div>
-                                        </div>
+                      const isMe = msg.senderUsername === loggedInUser.username;
+                      const amIMentioned = activeChannel === 'general' && !isMe && checkIfMentioned(msg.text);
+
+                      if (msg.isNudge) {
+                        return (
+                          <div key={msg.id} className="flex justify-center my-2">
+                            <div className="px-3 py-1 bg-red-50 text-red-600 text-xs font-bold rounded-full border border-red-200 shadow-sm flex items-center space-x-1">
+                              <span className="text-base text-red-500 animate-pulse">📢</span>
+                              <span>{isMe ? 'Has enviado un zumbido.' : `¡${msg.senderName} te ha enviado un zumbido!`}</span>
+                            </div>
+                          </div>
+                        );
+                      } else {
+                        const senderUser = onlineUsers.find(u => u.id === msg.senderUsername) || historicalUsers.find(u => u.id === msg.senderUsername);
+                        const senderPic = isMe ? (profilePic || loggedInUser.profilePictureUrl) : senderUser?.profilePictureUrl;
+
+                        return (
+                          <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'flex-row-reverse' : 'flex-row'} ${isConsecutive ? 'mt-1' : 'mt-3'}`}>
+                            {/* Avatar Círculo a la izquierda (o derecha si es el usuario actual) */}
+                            <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-200 bg-slate-100 shrink-0 flex items-center justify-center shadow-xs">
+                              {senderPic ? (
+                                <img src={senderPic} className="w-full h-full object-cover" alt={msg.senderName} />
+                              ) : (
+                                <LinkedInDefaultAvatar />
+                              )}
+                            </div>
+
+                            <div className={`flex flex-col max-w-[80%] ${isMe ? 'items-end' : 'items-start'}`}>
+                              {!isConsecutive && (
+                                <div className="flex items-baseline space-x-1 mb-1 px-1">
+                                  <span className={`text-[11px] font-bold ${amIMentioned ? 'text-rose-600' : 'text-slate-700'}`}>
+                                    {isMe ? 'Tú' : msg.senderName}
+                                  </span>
+                                  {!isMe && msg.senderSector && msg.senderBox && (
+                                    <span className="text-[9px] text-slate-400 font-semibold truncate shrink-0 max-w-[120px]">
+                                      · SECTOR {msg.senderSector.toUpperCase()} (BOX {msg.senderBox})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Comic Speech Bubble with Tail Arrow */}
+                              <div
+                                className={`px-3 py-2 flex flex-col relative min-w-[90px] shadow-md text-sm border ${amIMentioned
+                                    ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-400 text-slate-800 rounded-2xl'
+                                    : isMe
+                                      ? 'bg-sky-100 text-slate-800 border-sky-300 shadow-sky-100/50 rounded-2xl rounded-br-xs'
+                                      : 'bg-white text-slate-800 border-slate-200 rounded-2xl rounded-bl-xs'
+                                  }`}
+                                style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
+                              >
+                                {/* Comic Arrow Tail */}
+                                {!isMe ? (
+                                  <div className="absolute -left-2 bottom-1.5 w-0 h-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-white drop-shadow-xs" />
+                                ) : (
+                                  <div className="absolute -right-2 bottom-1.5 w-0 h-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-sky-100 drop-shadow-xs" />
+                                )}
+
+                                {msg.isPtt && msg.audioData ? (
+                                  <div className="flex items-center gap-2.5 py-0.5 min-w-[175px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTogglePlayPttMessage(msg)}
+                                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${playingPttId === msg.id
+                                          ? 'bg-red-600 text-white animate-pulse'
+                                          : 'bg-red-600 hover:bg-red-700 text-white'
+                                        }`}
+                                      title={playingPttId === msg.id ? 'Detener audio PTT' : 'Reproducir audio PTT'}
+                                    >
+                                      {playingPttId === msg.id ? (
+                                        <Square className="w-3.5 h-3.5 fill-current" />
+                                      ) : (
+                                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                                      )}
+                                    </button>
+                                    <div className="flex flex-col flex-1 min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <Radio className={`w-3.5 h-3.5 text-red-600 shrink-0 ${playingPttId === msg.id ? 'animate-pulse' : ''}`} />
+                                        <span className="text-xs font-extrabold text-red-700 tracking-wide uppercase">
+                                          PTT
+                                        </span>
+                                        <span className="text-[11px] font-semibold text-slate-500">
+                                          {msg.audioDuration ? `${msg.audioDuration}s` : 'Audio'}
+                                        </span>
                                       </div>
-                                    );
-                                  })}
+                                      <div className="flex items-center gap-0.5 mt-1 h-2.5">
+                                        {[35, 70, 50, 95, 65, 85, 40, 75, 55, 90, 45, 60].map((h, idx) => (
+                                          <span
+                                            key={idx}
+                                            className={`w-1 rounded-full transition-all ${playingPttId === msg.id
+                                                ? 'bg-red-500 animate-pulse'
+                                                : 'bg-red-300/90'
+                                              }`}
+                                            style={{ height: `${h}%` }}
+                                          />
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="mb-0.5 leading-relaxed">{renderMessageText(msg.text)}</div>
+                                )}
+                                <div className={`self-end flex items-center space-x-1 text-[9px] -mb-0.5 mt-0.5 ${isMe ? 'text-sky-700/70 font-medium' : 'text-slate-400/90'}`}>
+                                  <span>{formatTime(msg.timestamp)}</span>
+                                  {isMe && activeChannel.startsWith('private_') && (
+                                    <span className="font-bold leading-none flex items-center h-full">
+                                      {msg.status === 'read' ? (
+                                        <span className="text-blue-500 text-[10px] tracking-tighter">✓✓</span>
+                                      ) : msg.status === 'received' ? (
+                                        <span className="text-slate-400 text-[10px] tracking-tighter">✓✓</span>
+                                      ) : (
+                                        <span className="text-slate-400 text-[10px]">✓</span>
+                                      )}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : activeMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-slate-400 space-y-3">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-12 w-12 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                  </svg>
-                  <p className="text-xs font-semibold">No hay mensajes aún.</p>
-                </div>
-              ) : (
-                activeMessages.map((msg, index) => {
-                  const prevMsg = index > 0 ? activeMessages[index - 1] : null;
-                  const isConsecutive = prevMsg && prevMsg.senderUsername === msg.senderUsername && !msg.isNudge && !prevMsg?.isNudge && (msg.timestamp?.toMillis ? msg.timestamp.toMillis() : 0) - (prevMsg.timestamp?.toMillis ? prevMsg.timestamp.toMillis() : 0) < 5 * 60 * 1000;
-                  const nextMsg = index < activeMessages.length - 1 ? activeMessages[index + 1] : null;
-                  const isNextConsecutive = nextMsg && nextMsg.senderUsername === msg.senderUsername && !msg.isNudge && !nextMsg?.isNudge && (nextMsg.timestamp?.toMillis ? nextMsg.timestamp.toMillis() : 0) - (msg.timestamp?.toMillis ? msg.timestamp.toMillis() : 0) < 5 * 60 * 1000;
-
-                  const isMe = msg.senderUsername === loggedInUser.username;
-                  const amIMentioned = activeChannel === 'general' && !isMe && checkIfMentioned(msg.text);
-
-                  if (msg.isNudge) {
-                    return (
-                      <div key={msg.id} className="flex justify-center my-2">
-                        <div className="px-3 py-1 bg-red-50 text-red-600 text-xs font-bold rounded-full border border-red-200 shadow-sm flex items-center space-x-1">
-                          <span className="text-base text-red-500 animate-pulse">📢</span>
-                          <span>{isMe ? 'Has enviado un zumbido.' : `¡${msg.senderName} te ha enviado un zumbido!`}</span>
-                        </div>
-                      </div>
-                    );
-                  } else {
-                    const senderUser = onlineUsers.find(u => u.id === msg.senderUsername) || historicalUsers.find(u => u.id === msg.senderUsername);
-                    const senderPic = isMe ? (profilePic || loggedInUser.profilePictureUrl) : senderUser?.profilePictureUrl;
-
-                    return (
-                      <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'flex-row-reverse' : 'flex-row'} ${isConsecutive ? 'mt-1' : 'mt-3'}`}>
-                        {/* Avatar Círculo a la izquierda (o derecha si es el usuario actual) */}
-                        <div className="w-7 h-7 rounded-full overflow-hidden border border-slate-200 bg-slate-100 shrink-0 flex items-center justify-center shadow-xs">
-                          {senderPic ? (
-                            <img src={senderPic} className="w-full h-full object-cover" alt={msg.senderName} />
-                          ) : (
-                            <LinkedInDefaultAvatar />
-                          )}
-                        </div>
-
-                        <div className={`flex flex-col max-w-[80%] ${isMe ? 'items-end' : 'items-start'}`}>
-                          {!isConsecutive && (
-                            <div className="flex items-baseline space-x-1 mb-1 px-1">
-                              <span className={`text-[11px] font-bold ${amIMentioned ? 'text-rose-600' : 'text-slate-700'}`}>
-                                {isMe ? 'Tú' : msg.senderName}
-                              </span>
-                              {!isMe && msg.senderSector && msg.senderBox && (
-                                <span className="text-[9px] text-slate-400 font-semibold truncate shrink-0 max-w-[120px]">
-                                  · SECTOR {msg.senderSector.toUpperCase()} (BOX {msg.senderBox})
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Comic Speech Bubble with Tail Arrow */}
-                          <div
-                            className={`px-3 py-2 flex flex-col relative min-w-[90px] shadow-md text-sm border ${
-                              amIMentioned
-                                ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-400 text-slate-800 rounded-2xl'
-                                : isMe
-                                ? 'bg-sky-100 text-slate-800 border-sky-300 shadow-sky-100/50 rounded-2xl rounded-br-xs'
-                                : 'bg-white text-slate-800 border-slate-200 rounded-2xl rounded-bl-xs'
-                            }`}
-                            style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
-                          >
-                            {/* Comic Arrow Tail */}
-                            {!isMe ? (
-                              <div className="absolute -left-2 bottom-1.5 w-0 h-0 border-y-[6px] border-y-transparent border-r-[8px] border-r-white drop-shadow-xs" />
-                            ) : (
-                              <div className="absolute -right-2 bottom-1.5 w-0 h-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-sky-100 drop-shadow-xs" />
-                            )}
-
-                            <div className="mb-0.5 leading-relaxed">{renderMessageText(msg.text)}</div>
-                            <div className={`self-end flex items-center space-x-1 text-[9px] -mb-0.5 mt-0.5 ${isMe ? 'text-sky-700/70 font-medium' : 'text-slate-400/90'}`}>
-                              <span>{formatTime(msg.timestamp)}</span>
-                              {isMe && activeChannel.startsWith('private_') && (
-                                <span className="font-bold leading-none flex items-center h-full">
-                                  {msg.status === 'read' ? (
-                                    <span className="text-blue-500 text-[10px] tracking-tighter">✓✓</span>
-                                  ) : msg.status === 'received' ? (
-                                    <span className="text-slate-400 text-[10px] tracking-tighter">✓✓</span>
-                                  ) : (
-                                    <span className="text-slate-400 text-[10px]">✓</span>
-                                  )}
-                                </span>
-                              )}
                             </div>
                           </div>
-                        </div>
-                      </div>
-                    );
-                  }
-                })
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-
-            {/* Typing indicator */}
-            {activeChannel !== 'archivos_recibidos' && (
-              <div className="h-5 px-3 bg-[#e8f2fc] text-[10px] text-[#2c539e] italic flex items-center border-t border-[#c6d7ed] shrink-0 select-none">
-                {onlineUsers.some(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))
-                  ? onlineUsers.find(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))?.fullName + " está escribiendo..."
-                  : ""}
-              </div>
-            )}
-
-            {/* Toolbar */}
-            {canSendMessages && activeChannel !== 'archivos_recibidos' && (
-              <div className="bg-gradient-to-b from-[#f3f7fd] to-[#d7e5f9] px-2 py-1 flex items-center border-y border-[#b4cbe7] shrink-0 shadow-xs z-10 select-none">
-                <div className="relative mr-2">
-                  <button
-                    onClick={() => setShowEmojis(!showEmojis)}
-                    className="p-1.5 text-slate-600 hover:text-sky-600 hover:bg-white rounded transition-colors shadow-sm bg-slate-100 border border-slate-300 flex items-center justify-center flex-shrink-0 cursor-pointer"
-                    title="Emojis"
-                    type="button"
-                  >
-                    <span className="text-[12px] leading-none">😃</span>
-                  </button>
-                  {showEmojis && (
-                    <div className="absolute bottom-full left-0 mb-2 p-2 bg-white border border-slate-200 shadow-xl rounded-lg grid grid-cols-3 gap-2 w-36 z-20">
-                      {[':)', ':D', ':(', ':P', '(L)', '(Y)', '(N)', '(K)', '(H)'].map((em, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => { setNewMessage(prev => prev + em); setShowEmojis(false); textareaRef.current?.focus(); }}
-                          className="hover:bg-slate-100 p-1 text-base rounded transition-colors cursor-pointer"
-                          type="button"
-                        >
-                          {replaceEmojis(em)}
-                        </button>
-                      ))}
-                    </div>
+                        );
+                      }
+                    })
                   )}
+                  <div ref={messagesEndRef} />
                 </div>
-                <button
-                  onClick={handleSendNudge}
-                  className="p-1.5 text-slate-600 hover:text-sky-600 hover:bg-white rounded transition-colors shadow-sm bg-slate-100 border border-slate-300 flex items-center space-x-1 cursor-pointer"
-                  title="Enviar un zumbido"
-                  type="button"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
-                  </svg>
-                  <span className="text-[10px] font-bold">Zumbido</span>
-                </button>
-              </div>
-            )}
 
-            {/* Input form */}
-            {activeChannel === 'archivos_recibidos' ? (
-              <div className="p-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
-                <div className="flex items-center gap-2">
-                  <Download className="w-4 h-4 text-indigo-600 shrink-0" strokeWidth={2.3} />
-                  <span className="text-[11px] font-medium text-slate-700">
-                    Guardado automático en: <strong className="text-slate-900 font-semibold">Descargas / Recibidos desde PORTAL MÉDICO</strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={loadLocalTransfers}
-                    className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 rounded border border-indigo-200 transition-colors cursor-pointer"
-                  >
-                    Actualizar
-                  </button>
-                </div>
-              </div>
-            ) : canSendMessages ? (
-              <form onSubmit={handleSendMessage} className="relative p-2 md:p-3 bg-[#f0f5fc] border-t border-[#b6cef1] shrink-0 flex flex-col">
-                {mentionQuery && mentionSuggestions.length > 0 && activeChannel === 'general' && (
-                  <div className="absolute left-2 bottom-[100%] mb-1 w-64 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden z-20">
-                    <div className="px-3 py-1.5 bg-sky-50 text-xs font-bold text-sky-800 border-b border-sky-100 flex justify-between select-none">
-                      <span>Mencionar...</span>
-                      <span className="text-sky-600/50 font-normal">Esc para cancelar</span>
-                    </div>
-                    <div className="max-h-40 overflow-y-auto">
-                      {mentionSuggestions.map((sug, i) => (
-                        <div
-                          key={sug}
-                          onClick={() => acceptSuggestion(sug)}
-                          onMouseEnter={() => setSelectedSuggestionIndex(i)}
-                          className={`px-3 py-2 text-sm cursor-pointer border-b border-slate-50 last:border-0 ${i === selectedSuggestionIndex ? 'bg-sky-500 text-white font-medium' : 'hover:bg-sky-50 text-slate-700'}`}
-                        >
-                          @{sug}
-                        </div>
-                      ))}
-                    </div>
+                {/* Typing indicator */}
+                {activeChannel !== 'archivos_recibidos' && (
+                  <div className="h-5 px-3 bg-[#e8f2fc] text-[10px] text-[#2c539e] italic flex items-center border-t border-[#c6d7ed] shrink-0 select-none">
+                    {onlineUsers.some(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))
+                      ? onlineUsers.find(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))?.fullName + " está escribiendo..."
+                      : ""}
                   </div>
                 )}
 
-                <div className="flex flex-col space-y-2 relative">
-                  <textarea
-                    ref={textareaRef}
-                    value={newMessage}
-                    onChange={handleTextChange}
-                    onKeyDown={handleKeyDown}
-                    placeholder={activeChannel === 'general' ? "Escribe al grupo (Usa @ para autocompletar, :) para emojis)" : "Escribe tu mensaje privado..."}
-                    rows={2}
-                    style={{ resize: 'none' }}
-                    className="w-full px-3 py-2 bg-white border border-[#abc6e9] focus:border-[#7A96DF] focus:ring-1 focus:ring-[#7A96DF] rounded text-sm outline-none transition-all"
-                  />
-                  <div className="flex justify-between items-center">
-                    <div className="text-[9px] text-slate-400 font-medium select-none">
-                      Ej: :) :D :( :P (L) (Y) (N) (K)
+                {/* Toolbar */}
+                {canSendMessages && activeChannel !== 'archivos_recibidos' && (
+                  <div className="bg-gradient-to-b from-[#f3f7fd] to-[#d7e5f9] px-2 py-1 flex items-center border-y border-[#b4cbe7] shrink-0 shadow-xs z-10 select-none">
+                    <div className="relative mr-2">
+                      <button
+                        onClick={() => setShowEmojis(!showEmojis)}
+                        className="p-1.5 text-slate-600 hover:text-sky-600 hover:bg-white rounded transition-colors shadow-sm bg-slate-100 border border-slate-300 flex items-center justify-center flex-shrink-0 cursor-pointer"
+                        title="Emojis"
+                        type="button"
+                      >
+                        <span className="text-[12px] leading-none">😃</span>
+                      </button>
+                      {showEmojis && (
+                        <div className="absolute bottom-full left-0 mb-2 p-2 bg-white border border-slate-200 shadow-xl rounded-lg grid grid-cols-3 gap-2 w-36 z-20">
+                          {[':)', ':D', ':(', ':P', '(L)', '(Y)', '(N)', '(K)', '(H)'].map((em, idx) => (
+                            <button
+                              key={idx}
+                              onClick={() => { setNewMessage(prev => prev + em); setShowEmojis(false); textareaRef.current?.focus(); }}
+                              className="hover:bg-slate-100 p-1 text-base rounded transition-colors cursor-pointer"
+                              type="button"
+                            >
+                              {replaceEmojis(em)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <button
-                      type="submit"
-                      disabled={!newMessage.trim()}
-                      className="px-6 py-1.5 bg-gradient-to-b from-[#e3effe] to-[#b9d7fa] text-[#183c7d] font-bold rounded border border-[#7A96DF] hover:from-[#c8ddfa] hover:to-[#a0c5f5] focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed shadow-sm text-sm transition-all cursor-pointer"
+                      onClick={handleSendNudge}
+                      className="p-1.5 text-slate-600 hover:text-sky-600 hover:bg-white rounded transition-colors shadow-sm bg-slate-100 border border-slate-300 flex items-center space-x-1 cursor-pointer"
+                      title="Enviar un zumbido"
+                      type="button"
                     >
-                      Enviar
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
+                      </svg>
+                      <span className="text-[10px] font-bold">Zumbido</span>
                     </button>
                   </div>
-                </div>
-              </form>
-            ) : (
-              <div className="p-3 bg-slate-100 border-t border-slate-200 text-center text-xs text-slate-500 shrink-0 italic">
-                Escribir en este canal está deshabilitado para tu cuenta.
+                )}
+
+                {/* Input form */}
+                {activeChannel === 'archivos_recibidos' ? (
+                  <div className="p-2.5 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <Download className="w-4 h-4 text-indigo-600 shrink-0" strokeWidth={2.3} />
+                      <span className="text-[11px] font-medium text-slate-700">
+                        Guardado automático en: <strong className="text-slate-900 font-semibold">Descargas / Recibidos desde PORTAL MÉDICO</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={loadLocalTransfers}
+                        className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 rounded border border-indigo-200 transition-colors cursor-pointer"
+                      >
+                        Actualizar
+                      </button>
+                    </div>
+                  </div>
+                ) : canSendMessages ? (
+                  <form onSubmit={handleSendMessage} className="relative p-2 md:p-3 bg-[#f0f5fc] border-t border-[#b6cef1] shrink-0 flex flex-col">
+                    {mentionQuery && mentionSuggestions.length > 0 && activeChannel === 'general' && (
+                      <div className="absolute left-2 bottom-[100%] mb-1 w-64 bg-white border border-slate-200 rounded-lg shadow-xl overflow-hidden z-20">
+                        <div className="px-3 py-1.5 bg-sky-50 text-xs font-bold text-sky-800 border-b border-sky-100 flex justify-between select-none">
+                          <span>Mencionar...</span>
+                          <span className="text-sky-600/50 font-normal">Esc para cancelar</span>
+                        </div>
+                        <div className="max-h-40 overflow-y-auto">
+                          {mentionSuggestions.map((sug, i) => (
+                            <div
+                              key={sug}
+                              onClick={() => acceptSuggestion(sug)}
+                              onMouseEnter={() => setSelectedSuggestionIndex(i)}
+                              className={`px-3 py-2 text-sm cursor-pointer border-b border-slate-50 last:border-0 ${i === selectedSuggestionIndex ? 'bg-sky-500 text-white font-medium' : 'hover:bg-sky-50 text-slate-700'}`}
+                            >
+                              @{sug}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col space-y-2 relative">
+                      <textarea
+                        ref={textareaRef}
+                        value={newMessage}
+                        onChange={handleTextChange}
+                        onKeyDown={handleKeyDown}
+                        placeholder={activeChannel === 'general' ? "Escribe al grupo (Usa @ para autocompletar, :) para emojis)" : "Escribe tu mensaje privado..."}
+                        rows={2}
+                        style={{ resize: 'none' }}
+                        className="w-full px-3 py-2 bg-white border border-[#abc6e9] focus:border-[#7A96DF] focus:ring-1 focus:ring-[#7A96DF] rounded text-sm outline-none transition-all"
+                      />
+                      <div className="flex justify-between items-center gap-2">
+                        <div className="text-[9px] text-slate-400 font-medium select-none truncate min-w-0">
+                          {isRecordingPtt ? (
+                            <span className="text-red-600 font-bold flex items-center gap-1 animate-pulse">
+                              <span className="w-2 h-2 rounded-full bg-red-600 inline-block shrink-0" />
+                              <span className="truncate">Transmitiendo ({pttRecordSeconds}s)...</span>
+                            </span>
+                          ) : isSendingPtt ? (
+                            <span className="text-sky-600 font-bold">Enviando PTT...</span>
+                          ) : pttError ? (
+                            <span className="text-red-600 font-semibold truncate">{pttError}</span>
+                          ) : (
+                            'Ej: :) :D :( :P (L) (Y) (N) (K)'
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {activeChannel.startsWith('private_') && (
+                            <button
+                              type="button"
+                              onPointerDown={handlePttPointerDown}
+                              onPointerUp={handlePttPointerUp}
+                              onPointerCancel={handlePttPointerUp}
+                              onContextMenu={(e) => e.preventDefault()}
+                              disabled={isSendingPtt}
+                              title="Mantén presionado para hablar (Walkie-Talkie PTT)"
+                              className={`px-3.5 py-1.5 font-bold rounded border shadow-sm text-sm transition-all cursor-pointer select-none touch-none flex items-center gap-1.5 text-white ${isRecordingPtt
+                                  ? 'bg-red-700 border-red-900 ring-2 ring-red-400 scale-95 animate-pulse'
+                                  : 'bg-red-600 hover:bg-red-700 active:bg-red-800 border-red-700'
+                                } disabled:opacity-50 disabled:cursor-not-allowed`}
+                            >
+                              <Mic className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isRecordingPtt ? `PTT ${pttRecordSeconds}s` : 'PTT'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={!newMessage.trim()}
+                            className="px-6 py-1.5 bg-gradient-to-b from-[#e3effe] to-[#b9d7fa] text-[#183c7d] font-bold rounded border border-[#7A96DF] hover:from-[#c8ddfa] hover:to-[#a0c5f5] focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed shadow-sm text-sm transition-all cursor-pointer"
+                          >
+                            Enviar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="p-3 bg-slate-100 border-t border-slate-200 text-center text-xs text-slate-500 shrink-0 italic">
+                    Escribir en este canal está deshabilitado para tu cuenta.
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-        </div>
         )}
       </div>
 
@@ -2517,11 +3019,11 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
       {/* Image Preview Modal for received transfers */}
       {viewingImageModal && (
-        <div 
+        <div
           className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
           onClick={() => setViewingImageModal(null)}
         >
-          <div 
+          <div
             className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-700/30"
             onClick={e => e.stopPropagation()}
           >
@@ -2561,15 +3063,42 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
       {/* Unificated Profile Dialog handled globally */}
 
+      {/* LIVE INCOMING PTT (WALKIE-TALKIE) FLOATING INDICATOR */}
+      {activeIncomingPtt && (
+        <div
+          className="fixed top-4 right-4 z-[99999] bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-2xl border-2 border-red-400 flex items-center gap-3 animate-pulse"
+          style={{ maxWidth: '320px' }}
+        >
+          <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+            <Volume2 className="w-5 h-5 text-white" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-black uppercase tracking-wider text-red-100 flex items-center gap-1">
+              <Radio className="w-3 h-3 shrink-0" />
+              <span>PTT En Vivo</span>
+            </div>
+            <div className="text-xs font-bold truncate">{activeIncomingPtt.senderName}</div>
+          </div>
+          <button
+            type="button"
+            onClick={stopCurrentPttAudio}
+            className="p-1.5 rounded-lg bg-red-800/80 hover:bg-red-900 text-white transition-colors cursor-pointer shrink-0"
+            title="Detener reproducción PTT"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+          </button>
+        </div>
+      )}
+
       {/* LOGIN TOASTS FALLBACK STACKED ON Y AXIS (solo en PC / escritorio / navegador) */}
       {!isPhoneDevice() && (
         <div className="fixed bottom-[64px] right-6 flex flex-col gap-3 items-end z-[99999]" style={{ pointerEvents: 'none' }}>
           {loginToasts.map(toast => (
             <div key={toast.id} style={{ pointerEvents: 'auto' }}>
-              <LoginToast 
-                userName={toast.fullName} 
-                avatarUrl={toast.avatarUrl} 
-                onClose={() => setLoginToasts(prev => prev.filter(t => t.id !== toast.id))} 
+              <LoginToast
+                userName={toast.fullName}
+                avatarUrl={toast.avatarUrl}
+                onClose={() => setLoginToasts(prev => prev.filter(t => t.id !== toast.id))}
               />
             </div>
           ))}

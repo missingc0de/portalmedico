@@ -82,14 +82,16 @@ const initialIndicaciones = `- Se solicitan exámenes.
 
 const professionLabels: Record<string, string> = {
   medicina: 'Médico',
-  enfermeria: 'Enfermera',
+  enfermeria: 'Enfermera/o',
   nutricion: 'Nutricionista',
-  psicologia: 'Psicóloga',
+  psicologia: 'Psicóloga/o',
+  kinesiologo: 'Kinesiólogo',
   kinesiologia: 'Kinesiólogo',
   matroneria: 'Matrona',
   tens: 'TENS',
   quimico_farmaceutico: 'Químico farmacéutico',
   asistente_social: 'Asistente social',
+  odontologia: 'Odontólogo/a',
   tecnologo_medico: 'Tecnólogo médico',
   administrativo: 'Administrativo',
   otro: 'Otro'
@@ -129,7 +131,7 @@ const AutoExpandingTextArea: React.FC<{
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         rows={1}
-        className="w-full px-4 py-2 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px]"
+        className="w-full px-4 py-2 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-all duration-150 ease-in-out text-slate-700 placeholder-slate-400 overflow-hidden min-h-[42px] font-sans text-sm leading-normal"
       />
     </div>
   );
@@ -1085,12 +1087,7 @@ export const FichaControlEcicepNuevo: React.FC<FichaControlEcicepNuevoProps> = (
   }, [setFormData]);
 
   const handleSelectDuplaUser = useCallback((user: User) => {
-    let profLabel = professionLabels[user.profession] || user.profession;
-    if (user.profession === 'psicologia') {
-      profLabel = (user.electronicSignature?.includes('Psicólogo') || user.fullName.toUpperCase().includes('LUIS')) ? 'Psicólogo' : 'Psicóloga';
-    } else if (user.profession === 'enfermeria') {
-      profLabel = user.electronicSignature?.includes('Enfermero') ? 'Enfermero' : 'Enfermera';
-    }
+    const profLabel = professionLabels[user.profession] || '';
     setFormData(prev => ({
       ...prev,
       duplaProfesional: profLabel,
@@ -1328,6 +1325,8 @@ export const FichaControlEcicepNuevo: React.FC<FichaControlEcicepNuevoProps> = (
     { value: 'TENS', label: 'TENS' },
     { value: 'Químico farmacéutico', label: 'Químico farmacéutico' },
     { value: 'Asistente social', label: 'Asistente social' },
+    { value: 'Odontólogo/a', label: 'Odontólogo/a' },
+    { value: 'Médico', label: 'Médico' },
   ];
 
   const filteredPredefinedPlans = useMemo(() => {

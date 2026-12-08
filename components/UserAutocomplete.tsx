@@ -34,7 +34,7 @@ const UserAutocomplete: React.FC<UserAutocompleteProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLUListElement>(null);
 
-  
+
 
   const handleFocus = useCallback(() => {
     const normalizedQuery = normalizeText(value);
@@ -57,7 +57,7 @@ const UserAutocomplete: React.FC<UserAutocompleteProps> = ({
     onChange(query); // Notificar al padre del cambio de texto libre
 
     if (query.length > 0) {
-      const normalizedQuery = normalizeText(query);
+      const normalizedQuery = normalizeText(query).trim();
       const filtered = users.filter(user =>
         normalizeText(user.fullName).includes(normalizedQuery) ||
         normalizeText(user.username).includes(normalizedQuery)
@@ -65,6 +65,12 @@ const UserAutocomplete: React.FC<UserAutocompleteProps> = ({
       setSuggestions(filtered.slice(0, 15));
       setShowSuggestions(true);
       setActiveIndex(-1);
+
+      // Si el texto coincide exactamente con el nombre completo de un profesional, autocompletar su profesión
+      const exactMatch = users.find(user => normalizeText(user.fullName).trim() === normalizedQuery);
+      if (exactMatch) {
+        onSelect(exactMatch);
+      }
     } else {
       // Si borra el texto, mostrar opciones recomendadas (no médicos)
       const nonDoctors = users.filter(user => user.profession !== 'medicina');
@@ -72,7 +78,7 @@ const UserAutocomplete: React.FC<UserAutocompleteProps> = ({
       setShowSuggestions(true);
       onClear();
     }
-  }, [onChange, onClear]);
+  }, [onChange, onClear, onSelect]);
 
   const handleSelect = useCallback((user: User) => {
     onChange(user.fullName);
@@ -147,8 +153,10 @@ const UserAutocomplete: React.FC<UserAutocompleteProps> = ({
           {suggestions.map((user, index) => (
             <li
               key={`${user.username}-${index}`}
-              onClick={() => handleSelect(user)}
-              onMouseDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleSelect(user);
+              }}
               className={`px-4 py-3 cursor-pointer border-b border-slate-50 last:border-b-0 transition-colors flex flex-col ${activeIndex === index ? 'bg-sky-500 text-white' : 'text-slate-800 hover:bg-sky-50 font-sans'}`}
             >
               <span className="font-bold text-sm uppercase">{user.fullName}</span>

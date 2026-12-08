@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { quickInsertOptions, QuickInsertItem } from '../data/quickInsertData';
+import { isPhoneDevice } from '../services/notificationService';
 
 const ContextMenu: React.FC = () => {
   const [visible, setVisible] = useState(false);
@@ -17,6 +18,8 @@ const ContextMenu: React.FC = () => {
   const SUBMENU_WIDTH = 220;
 
   useEffect(() => {
+    if (isPhoneDevice()) return;
+
     const handleContextMenu = (e: MouseEvent) => {
       // Allow standard context menu in developer tools or specific exceptions if any, 
       // but otherwise prevent default.
