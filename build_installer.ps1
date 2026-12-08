@@ -1,4 +1,4 @@
-# PowerShell Script to create the official Windows Setup Installer for PORTAL MÉDICO v1.4.38
+﻿# PowerShell Script to create the official Windows Setup Installer for PORTAL MÉDICO v1.5.0
 
 $WorkspaceDir = "c:\Users\missi\.gemini\antigravity\scratch\PORTALMEDICO_CLIENTEWEB"
 Set-Location $WorkspaceDir
@@ -26,7 +26,7 @@ $HasIcon = Test-Path $IconPath
 $SourceFile = Join-Path $InstallerDir "InstallerSource.cs"
 $PayloadDir = Join-Path $WorkspaceDir "dist-python\PortalMedico"
 $PayloadZip = Join-Path $InstallerDir "PortalMedicoApp.zip"
-$OutInstallerExe = Join-Path $InstallerDir "PortalMedico_Setup_v1.4.38.exe"
+$OutInstallerExe = Join-Path $InstallerDir "PortalMedico_Setup_v1.5.0.exe"
 
 if (Test-Path $PayloadZip) { Remove-Item -Force $PayloadZip }
 Write-Host "Compressing --onedir app bundle into PortalMedicoApp.zip..." -ForegroundColor Cyan

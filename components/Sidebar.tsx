@@ -121,6 +121,7 @@ interface MenuCategory {
   id: string;
   label: string;
   icon: React.ComponentType<any>;
+  directView?: View;
   subGroups?: SubGroup[];
   items?: MenuItem[];
 }
@@ -253,12 +254,16 @@ const Sidebar: React.FC<SidebarProps> = ({
   onOpenCalendar,
 }) => {
   const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({
-    fichas_clinicas: true,
-    hospital: false,
-    docs: false,
+    ecicep: true,
+    cronico: false,
+    salud_mental: false,
+    respiratorio: false,
+    nino_sano: false,
+    vdi: false,
+    enfermeria: false,
+    abreviadas: false,
     calcs: false,
     specials: false,
-    externals: false,
   });
 
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
@@ -312,118 +317,92 @@ const Sidebar: React.FC<SidebarProps> = ({
     return onCallScheduleData?.[yr]?.[mo]?.[dy] || [];
   }, []);
 
-  // Menu categories formatted with FICHAS CLÍNICAS containing ECICEP, Crónico, etc.
+  // Top-level clinical categories (without "Fichas clínicas", "Hospital digital", "Documentos", or "Enlaces externos")
   const menuCategories = useMemo<MenuCategory[]>(() => {
     const categories: MenuCategory[] = [
       {
-        id: 'fichas_clinicas',
-        label: 'Fichas clínicas',
+        id: 'ecicep',
+        label: 'ECICEP',
         icon: ClipboardList,
-        subGroups: [
-          {
-            id: 'ecicep',
-            label: 'ECICEP',
-            items: [
-              { id: 'preingreso', label: 'Preingreso ECICEP', view: 'fichaPreingresoEcicep', icon: FileCheck },
-              { id: 'ingreso', label: 'Ingreso ECICEP', view: 'fichaIngresoEcicep', icon: ClipboardList },
-              { id: 'control_ecicep', label: 'Control ECICEP', view: 'fichaControlEcicepNuevo', icon: CheckSquare },
-              { id: 'seguimiento', label: 'Seguimiento ECICEP', view: 'fichaSeguimientoEcicep', icon: Phone },
-            ],
-          },
-          {
-            id: 'cronico',
-            label: 'Control Crónico',
-            items: [
-              { id: 'control_cronico', label: 'Control Crónico', view: 'fichaControlPscv', icon: HeartPulse },
-            ],
-          },
-          {
-            id: 'salud_mental',
-            label: 'Salud Mental',
-            items: [
-              { id: 'sm_control', label: 'Control Salud Mental', view: 'fichaControlSm', icon: Brain },
-              { id: 'pasmi', label: 'Consulta PASMI', view: 'fichaConsultaPasmi', icon: BabyWithGlasses },
-            ],
-          },
-          {
-            id: 'respiratorio',
-            label: 'Respiratorio',
-            items: [
-              { id: 'ira_era', label: 'Control IRA/ERA', view: 'fichaControlSalaEra', icon: Wind },
-            ],
-          },
-          {
-            id: 'nino_sano',
-            label: 'Niño Sano',
-            items: [
-              { id: 'nino_sano_rn', label: 'Control Díada / Recién Nacido', view: 'fichaControlNinoSanoRN', icon: Baby },
-              { id: 'nino_sano_1m', label: 'Control Niño Sano 1° Mes', view: 'fichaControlNinoSano1Mes', icon: Baby },
-              { id: 'nino_sano_2m', label: 'Control Niño Sano 2 Meses', view: 'fichaControlNinoSano2Meses', icon: Baby },
-              { id: 'nino_sano_3m', label: 'Control Niño Sano 3° Mes', view: 'fichaControlNinoSano3Mes', icon: Baby },
-              { id: 'nino_sano_4m', label: 'Control Niño Sano 4 Meses', view: 'fichaControlNinoSano4Meses', icon: Baby },
-              { id: 'nutri_5m', label: 'Consulta Nutricional 5 Meses', view: 'consultaNutricional5Meses', icon: Baby },
-              { id: 'nino_sano_6m', label: 'Control Niño Sano 6 Meses', view: 'fichaControlNinoSano6Meses', icon: Baby },
-              { id: 'nino_sano_8m', label: 'Control Niño Sano 8 Meses', view: 'fichaControlNinoSano8Meses', icon: Baby },
-              { id: 'nino_sano_12m', label: 'Control Niño Sano 12 Meses', view: 'fichaControlNinoSano12Meses', icon: Baby },
-              { id: 'nino_sano_18m', label: 'Control Niño Sano 18 Meses', view: 'fichaControlNinoSano18Meses', icon: Baby },
-              { id: 'nino_sano_2a', label: 'Control Niño Sano 2 Años', view: 'fichaControlNinoSano2Anos', icon: Baby },
-              { id: 'nino_sano_3a', label: 'Control Niño Sano 3 Años', view: 'fichaControlNinoSano3Anos', icon: Baby },
-              { id: 'nutri_3a6m', label: 'Consulta Nutricional 3 Años 6 M.', view: 'consultaNutricional3Anos6Meses', icon: Baby },
-              { id: 'nino_sano_4a', label: 'Control Niño Sano 4 Años', view: 'fichaControlNinoSano4Anos', icon: Baby },
-              { id: 'nino_sano_5a', label: 'Control Niño Sano 5 Años', view: 'fichaControlNinoSano5Anos', icon: Baby },
-              { id: 'nino_sano_6a', label: 'Control Niño Sano 6 Años', view: 'fichaControlNinoSano6Anos', icon: Baby },
-              { id: 'nino_sano_7a', label: 'Control Niño Sano 7 Años', view: 'fichaControlNinoSano7Anos', icon: Baby },
-              { id: 'nino_sano_8a', label: 'Control Niño Sano 8 Años', view: 'fichaControlNinoSano8Anos', icon: Baby },
-              { id: 'nino_sano_9a', label: 'Control Niño Sano 9 Años', view: 'fichaControlNinoSano9Anos', icon: Baby },
-            ],
-          },
-          {
-            id: 'vdi',
-            label: 'Visita Domiciliaria',
-            items: [
-              { id: 'vdi_item', label: 'Equipo de cabecera', view: 'fichaVisitaDomiciliaria', icon: HomeIcon },
-              { id: 'padds_item', label: 'Ingreso PADDS', view: 'fichaIngresoPadds', icon: HomeIcon },
-              { id: 'padds_control_item', label: 'Control PADDS', view: 'fichaControlPadds', icon: HomeIcon },
-            ],
-          },
-          {
-            id: 'enfermeria',
-            label: 'Enfermería',
-            items: [
-              { id: 'cv_enf', label: 'Control Cardiovascular (Enf)', view: 'fichaControlCardiovascular', icon: HeartPulse },
-              { id: 'am_enf', label: 'Control Adulto Mayor (Enf)', view: 'fichaControlAdultoMayor', icon: Stethoscope },
-            ],
-          },
-          {
-            id: 'abreviadas',
-            label: 'Abreviadas',
-            items: [
-              { id: 'fondo_ojo', label: 'Fondo de Ojo', view: 'fichaFondoOjo', icon: Eye },
-            ],
-          },
+        items: [
+          { id: 'preingreso', label: 'Preingreso ECICEP', view: 'fichaPreingresoEcicep', icon: FileCheck },
+          { id: 'ingreso', label: 'Ingreso ECICEP', view: 'fichaIngresoEcicep', icon: ClipboardList },
+          { id: 'control_ecicep', label: 'Control ECICEP', view: 'fichaControlEcicepNuevo', icon: CheckSquare },
+          { id: 'seguimiento', label: 'Seguimiento ECICEP', view: 'fichaSeguimientoEcicep', icon: Phone },
         ],
       },
       {
-        id: 'hospital',
-        label: 'Hospital digital',
-        icon: Monitor,
-        items: [
-          { id: 'hd_derm', label: 'Dermatología', view: 'hdDermatologia', icon: Monitor },
-          { id: 'hd_diab', label: 'Diabetes', view: 'hdDiabetes', icon: Activity },
-          { id: 'hd_endo', label: 'Endocrinología', view: 'hdEndocrinologia', icon: Activity },
-          { id: 'hd_geri', label: 'Geriatría', view: 'hdGeriatria', icon: Stethoscope },
-          { id: 'hd_reum', label: 'Reumatología', view: 'hdReumatologia', icon: Activity },
-        ],
+        id: 'cronico',
+        label: 'Control Crónico',
+        icon: HeartPulse,
+        directView: 'fichaControlPscv',
       },
       {
-        id: 'docs',
-        label: 'Documentos',
-        icon: FileText,
+        id: 'salud_mental',
+        label: 'Salud Mental',
+        icon: Brain,
         items: [
-          { id: 'orden_lab', label: 'Orden de Laboratorio', view: 'ordenLaboratorio', icon: ClipboardList },
-          { id: 'orden_img', label: 'Orden de Exámenes de Imágenes', view: 'ordenExamenRadiologico', icon: FileCheck },
+          { id: 'sm_control', label: 'Control Salud Mental', view: 'fichaControlSm', icon: Brain },
+          { id: 'pasmi', label: 'Consulta PASMI', view: 'fichaConsultaPasmi', icon: BabyWithGlasses },
           { id: 'consultoria', label: 'Ficha de Consultoría', view: 'fichaConsultoria', icon: FileText },
         ],
+      },
+      {
+        id: 'respiratorio',
+        label: 'Sala IRA/ERA',
+        icon: Wind,
+        directView: 'fichaControlSalaEra',
+      },
+      {
+        id: 'nino_sano',
+        label: 'Niño Sano',
+        icon: Baby,
+        items: [
+          { id: 'nino_sano_rn', label: 'Control Díada / Recién Nacido', view: 'fichaControlNinoSanoRN', icon: Baby },
+          { id: 'nino_sano_1m', label: 'Control Niño Sano 1° Mes', view: 'fichaControlNinoSano1Mes', icon: Baby },
+          { id: 'nino_sano_2m', label: 'Control Niño Sano 2 Meses', view: 'fichaControlNinoSano2Meses', icon: Baby },
+          { id: 'nino_sano_3m', label: 'Control Niño Sano 3° Mes', view: 'fichaControlNinoSano3Mes', icon: Baby },
+          { id: 'nino_sano_4m', label: 'Control Niño Sano 4 Meses', view: 'fichaControlNinoSano4Meses', icon: Baby },
+          { id: 'nutri_5m', label: 'Consulta Nutricional 5 Meses', view: 'consultaNutricional5Meses', icon: Baby },
+          { id: 'nino_sano_6m', label: 'Control Niño Sano 6 Meses', view: 'fichaControlNinoSano6Meses', icon: Baby },
+          { id: 'nino_sano_8m', label: 'Control Niño Sano 8 Meses', view: 'fichaControlNinoSano8Meses', icon: Baby },
+          { id: 'nino_sano_12m', label: 'Control Niño Sano 12 Meses', view: 'fichaControlNinoSano12Meses', icon: Baby },
+          { id: 'nino_sano_18m', label: 'Control Niño Sano 18 Meses', view: 'fichaControlNinoSano18Meses', icon: Baby },
+          { id: 'nino_sano_2a', label: 'Control Niño Sano 2 Años', view: 'fichaControlNinoSano2Anos', icon: Baby },
+          { id: 'nino_sano_3a', label: 'Control Niño Sano 3 Años', view: 'fichaControlNinoSano3Anos', icon: Baby },
+          { id: 'nutri_3a6m', label: 'Consulta Nutricional 3 Años 6 M.', view: 'consultaNutricional3Anos6Meses', icon: Baby },
+          { id: 'nino_sano_4a', label: 'Control Niño Sano 4 Años', view: 'fichaControlNinoSano4Anos', icon: Baby },
+          { id: 'nino_sano_5a', label: 'Control Niño Sano 5 Años', view: 'fichaControlNinoSano5Anos', icon: Baby },
+          { id: 'nino_sano_6a', label: 'Control Niño Sano 6 Años', view: 'fichaControlNinoSano6Anos', icon: Baby },
+          { id: 'nino_sano_7a', label: 'Control Niño Sano 7 Años', view: 'fichaControlNinoSano7Anos', icon: Baby },
+          { id: 'nino_sano_8a', label: 'Control Niño Sano 8 Años', view: 'fichaControlNinoSano8Anos', icon: Baby },
+          { id: 'nino_sano_9a', label: 'Control Niño Sano 9 Años', view: 'fichaControlNinoSano9Anos', icon: Baby },
+        ],
+      },
+      {
+        id: 'vdi',
+        label: 'Visita Domiciliaria',
+        icon: HomeIcon,
+        items: [
+          { id: 'vdi_item', label: 'Equipo de cabecera', view: 'fichaVisitaDomiciliaria', icon: HomeIcon },
+          { id: 'padds_item', label: 'Ingreso PADDS', view: 'fichaIngresoPadds', icon: HomeIcon },
+          { id: 'padds_control_item', label: 'Control PADDS', view: 'fichaControlPadds', icon: HomeIcon },
+        ],
+      },
+      {
+        id: 'enfermeria',
+        label: 'Enfermería',
+        icon: Stethoscope,
+        items: [
+          { id: 'cv_enf', label: 'Control Cardiovascular (Enf)', view: 'fichaControlCardiovascular', icon: HeartPulse },
+          { id: 'am_enf', label: 'Control Adulto Mayor (Enf)', view: 'fichaControlAdultoMayor', icon: Stethoscope },
+        ],
+      },
+      {
+        id: 'abreviadas',
+        label: 'Abreviadas',
+        icon: Eye,
+        directView: 'fichaFondoOjo',
       },
       {
         id: 'calcs',
@@ -444,18 +423,6 @@ const Sidebar: React.FC<SidebarProps> = ({
         items: [
           { id: 'diabetes_group', label: 'Grupal de Diabetes', view: 'grupalDiabetesManager', icon: Shield },
           { id: 'pharmacy', label: 'Farmacia', view: 'arsenalFarmacologico', icon: ShoppingBag },
-        ],
-      },
-      {
-        id: 'externals',
-        label: 'Enlaces externos',
-        icon: ExternalLink,
-        items: [
-          { id: 'ext_cyb', label: 'Laboratorio CYB', isExternalLink: true, externalLinkId: 'cyb', icon: Globe },
-          { id: 'ext_imagensalud', label: 'Imagensalud', isExternalLink: true, externalLinkId: 'imagensalud', icon: Globe },
-          { id: 'ext_hcoquimbo', label: 'Imágenes HSP Coquimbo', isExternalLink: true, externalLinkId: 'hcoquimbo', icon: ExternalLink },
-          { id: 'ext_sartb', label: 'SAR Tierras Blancas', isExternalLink: true, externalLinkId: 'sartb', icon: ExternalLink },
-          { id: 'ext_drive', label: 'Drive ECICEP', isExternalLink: true, externalLinkId: 'drive', icon: HardDrive },
         ],
       },
     ];
@@ -484,8 +451,8 @@ const Sidebar: React.FC<SidebarProps> = ({
           }`}
       >
 
-        {/* Main Content List matching the requested screenshot layout */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 custom-scrollbar">
+        {/* Main Content List matching uniform spacing */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1 custom-scrollbar">
 
           {/* Top Direct Items: Home, Mis Pacientes & SAPU */}
           <div className="space-y-1">
@@ -532,8 +499,8 @@ const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {/* Section Accordions */}
-          <div className="space-y-4">
+          {/* Section Accordions & Direct Categories (separated by 1 line from SAPU) */}
+          <div className="space-y-1 mt-4 pt-3 border-t border-slate-200/80 dark:border-[#20222F]">
             {menuCategories.map(cat => {
               const isOpen = openCategories[cat.id];
               const CatIcon = cat.icon;
@@ -542,22 +509,58 @@ const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <button
                     key={cat.id}
-                    onClick={() => toggleCategory(cat.id)}
-                    className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl hover:bg-slate-200/60 text-slate-700 transition-colors cursor-pointer"
+                    onClick={() => cat.directView ? onSelectMenuItem(cat.directView) : toggleCategory(cat.id)}
+                    className={`w-10 h-10 mx-auto flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                      cat.directView && currentView === cat.directView
+                        ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                        : 'hover:bg-slate-200/60 text-slate-700'
+                    }`}
                     title={cat.label}
                   >
-                    <CatIcon className="w-4 h-4 text-sky-600" />
+                    <CatIcon className={`w-4 h-4 ${cat.directView && currentView === cat.directView ? 'text-white' : 'text-sky-600'}`} />
                   </button>
                 );
               }
 
-              return (
-                <div key={cat.id} className="space-y-1.5">
+              if (cat.directView) {
+                const isSelectedDirect = currentView === cat.directView;
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => onSelectMenuItem(cat.directView!)}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${
+                      isSelectedDirect
+                        ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
+                    }`}
+                    title={cat.label}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CatIcon className={`w-4 h-4 shrink-0 ${isSelectedDirect ? 'text-white' : 'text-slate-500 group-hover:text-sky-600'}`} />
+                      <span className="truncate">{cat.label}</span>
+                    </div>
+                  </button>
+                );
+              }
 
-                  {/* Category Header with Category Icon */}
+              const isNinoSanoCat = cat.id === 'nino_sano';
+              const showAllNinoSano = openCategories['nino_sano_all'];
+              const medicalNinoSanoTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
+              const directItemsToDisplay = isNinoSanoCat && !showAllNinoSano && cat.items
+                ? cat.items.filter(item => medicalNinoSanoTypes.includes(item.view || ''))
+                : cat.items;
+
+              return (
+                <div
+                  key={cat.id}
+                  className={`space-y-1 ${cat.id === 'calcs' ? 'mt-4 pt-3 border-t border-slate-200/80 dark:border-[#20222F]' : ''}`}
+                >
+
+                  {/* Category Header with exact same height/padding as direct items + chevron */}
                   <button
                     onClick={() => toggleCategory(cat.id)}
-                    className="w-full flex items-center justify-between px-2 py-1.5 text-left text-slate-600 font-bold text-xs tracking-tight hover:text-slate-900 transition-colors cursor-pointer group"
+                    className="w-full flex items-center justify-between px-2.5 py-2 text-left text-slate-600 font-bold text-xs tracking-tight hover:bg-slate-200/60 hover:text-slate-900 rounded-xl transition-all duration-150 cursor-pointer group"
+                    title={cat.label}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <CatIcon className="w-4 h-4 text-slate-500 group-hover:text-sky-600 shrink-0" />
@@ -572,65 +575,13 @@ const Sidebar: React.FC<SidebarProps> = ({
 
                   {/* Sub Items or Sub Groups */}
                   {isOpen && (
-                    <div className="space-y-2 pt-0.5 pl-2">
+                    <div className="space-y-1 pt-0.5 pl-2">
 
-                      {/* Render SubGroups if present (e.g. inside FICHAS CLÍNICAS) */}
-                      {cat.subGroups && cat.subGroups.map(sub => {
-                        const isNinoSano = sub.id === 'nino_sano';
-                        const showAll = openCategories['nino_sano_all'];
-                        const medicalTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
-
-                        const itemsToDisplay = isNinoSano && !showAll
-                          ? sub.items.filter(item => medicalTypes.includes(item.view || ''))
-                          : sub.items;
-
-                        return (
-                          <div key={sub.id} className="space-y-1">
-                            <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-2 pt-1">
-                              {sub.label}
-                            </div>
-                            <div className="space-y-0.5">
-                              {itemsToDisplay.map(item => {
-                                const isSelectedItem = currentView === item.view;
-                                const ItemIcon = item.icon;
-                                const isStar = medicalTypes.includes(item.view || '');
-
-                                return (
-                                  <button
-                                    key={item.id}
-                                    onClick={() => {
-                                      if (item.view) onSelectMenuItem(item.view);
-                                    }}
-                                    className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
-                                      ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
-                                      : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
-                                      }`}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
-                                      {isStar && <Star className="w-3 h-3 text-sky-500 fill-sky-500 shrink-0" />}
-                                      <span className="truncate">{item.label}</span>
-                                    </div>
-                                  </button>
-                                );
-                              })}
-                              {isNinoSano && (
-                                <button
-                                  onClick={() => setOpenCategories(prev => ({ ...prev, nino_sano_all: !prev['nino_sano_all'] }))}
-                                  className="w-full text-center py-1 text-[10.5px] font-bold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
-                                >
-                                  {showAll ? 'Ver menos (solo médico)' : 'Ver más controles...'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Render Direct Items if no subGroups */}
-                      {cat.items && cat.items.map(item => {
+                      {/* Render Direct Items */}
+                      {directItemsToDisplay && directItemsToDisplay.map(item => {
                         const isSelectedItem = currentView === item.view;
                         const ItemIcon = item.icon;
+                        const isStar = isNinoSanoCat && medicalNinoSanoTypes.includes(item.view || '');
 
                         return (
                           <button
@@ -644,16 +595,25 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 onSelectMenuItem(item.view);
                               }
                             }}
-                            className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
+                            className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-150 cursor-pointer ${isSelectedItem
                               ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white font-bold shadow-sm'
                               : 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900'
                               }`}
                           >
                             <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
+                            {isStar && <Star className="w-3 h-3 text-sky-500 fill-sky-500 shrink-0" />}
                             <span className="truncate">{item.label}</span>
                           </button>
                         );
                       })}
+                      {isNinoSanoCat && (
+                        <button
+                          onClick={() => setOpenCategories(prev => ({ ...prev, nino_sano_all: !prev['nino_sano_all'] }))}
+                          className="w-full text-center py-1 text-[10.5px] font-bold text-sky-600 hover:text-sky-800 transition-colors cursor-pointer"
+                        >
+                          {showAllNinoSano ? 'Ver menos (solo médico)' : 'Ver más controles...'}
+                        </button>
+                      )}
 
                     </div>
                   )}
@@ -692,14 +652,16 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </p>
               )}
 
-              <button
-                type="button"
-                onClick={() => onOpenCalendar?.()}
-                className="mt-1.5 inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:text-sky-800 underline underline-offset-2 cursor-pointer transition-colors"
-              >
-                <span>Ver todo</span>
-                <ChevronRight className="w-3 h-3" />
-              </button>
+              <div className="mt-1.5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onOpenCalendar?.()}
+                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-400 hover:text-sky-800 underline underline-offset-2 cursor-pointer transition-colors"
+                >
+                  <span>Ver todo</span>
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1029,6 +991,34 @@ const Sidebar: React.FC<SidebarProps> = ({
                   const isOpen = openCategories[cat.id];
                   const CatIcon = cat.icon;
 
+                  if (cat.directView) {
+                    const isSelectedDirect = currentView === cat.directView;
+                    return (
+                      <button
+                        key={`drawer-cat-${cat.id}`}
+                        onClick={() => {
+                          onSelectMenuItem(cat.directView!);
+                          onCloseMobileDrawer?.();
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-left font-bold text-xs tracking-tight rounded-xl transition-colors cursor-pointer ${
+                          isSelectedDirect
+                            ? 'bg-sky-600 text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-200/60'
+                        }`}
+                      >
+                        <CatIcon className={`w-4 h-4 shrink-0 ${isSelectedDirect ? 'text-white' : 'text-sky-600'}`} />
+                        <span className="truncate">{cat.label}</span>
+                      </button>
+                    );
+                  }
+
+                  const isNinoSanoCat = cat.id === 'nino_sano';
+                  const showAllNinoSano = openCategories['nino_sano_all'];
+                  const medicalNinoSanoTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
+                  const drawerItems = isNinoSanoCat && !showAllNinoSano && cat.items
+                    ? cat.items.filter(item => medicalNinoSanoTypes.includes(item.view || ''))
+                    : cat.items;
+
                   return (
                     <div key={`drawer-cat-${cat.id}`} className="space-y-1">
                       <button
@@ -1048,57 +1038,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
                       {isOpen && (
                         <div className="space-y-1 pl-3 pr-1">
-                          {cat.subGroups && cat.subGroups.map(sub => {
-                            const isNinoSano = sub.id === 'nino_sano';
-                            const showAll = openCategories['nino_sano_all'];
-                            const medicalTypes = ['fichaControlNinoSano1Mes', 'fichaControlNinoSano3Mes', 'fichaControlNinoSano6Anos'];
-
-                            const itemsToDisplay = isNinoSano && !showAll
-                              ? sub.items.filter(item => medicalTypes.includes(item.view || ''))
-                              : sub.items;
-
-                            return (
-                              <div key={`drawer-sub-${sub.id}`} className="space-y-1 py-1">
-                                <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-2">
-                                  {sub.label}
-                                </div>
-                                {itemsToDisplay.map(item => {
-                                  const isSelectedItem = currentView === item.view;
-                                  const ItemIcon = item.icon;
-                                  return (
-                                    <button
-                                      key={`drawer-item-${item.id}`}
-                                      onClick={() => {
-                                        if (item.view) {
-                                          onSelectMenuItem(item.view);
-                                          onCloseMobileDrawer?.();
-                                        }
-                                      }}
-                                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${isSelectedItem
-                                        ? 'bg-sky-600 text-white font-bold shadow-xs'
-                                        : 'text-slate-600 hover:bg-slate-200/60'
-                                        }`}
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <ItemIcon className={`w-3.5 h-3.5 shrink-0 ${isSelectedItem ? 'text-white' : 'text-slate-500'}`} />
-                                        <span className="truncate">{item.label}</span>
-                                      </div>
-                                    </button>
-                                  );
-                                })}
-                                {isNinoSano && (
-                                  <button
-                                    onClick={() => setOpenCategories(prev => ({ ...prev, nino_sano_all: !prev['nino_sano_all'] }))}
-                                    className="w-full text-left px-3 py-1 text-[11px] font-semibold text-sky-600 hover:text-sky-700 cursor-pointer"
-                                  >
-                                    {showAll ? '▲ Ver menos fichas' : '▼ Ver todas las edades...'}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-
-                          {cat.items && cat.items.map(item => {
+                          {drawerItems && drawerItems.map(item => {
                             const isSelectedItem = currentView === item.view;
                             const ItemIcon = item.icon;
                             return (

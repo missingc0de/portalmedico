@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.4.38';
+  const APP_VERSION = '1.5.0';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -763,6 +763,24 @@ const App: React.FC = () => {
     }
     window.addEventListener('pywebviewready', onPywebviewReady);
     return () => window.removeEventListener('pywebviewready', onPywebviewReady);
+  }, []);
+
+  // Atajo F11 para activar/desactivar pantalla completa
+  useEffect(() => {
+    const handleF11 = (e: KeyboardEvent) => {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        if ((window as any).pywebview?.api?.toggle_fullscreen_window) {
+          (window as any).pywebview.api.toggle_fullscreen_window();
+        } else if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      }
+    };
+    window.addEventListener('keydown', handleF11);
+    return () => window.removeEventListener('keydown', handleF11);
   }, []);
 
   const handleStartWindowDrag = useCallback((e: React.MouseEvent) => {
@@ -2809,7 +2827,7 @@ const App: React.FC = () => {
       case 'menu':
       case 'dashboard':
         return (
-          <div className="flex flex-col w-full h-full overflow-y-auto">
+          <div className="flex flex-col w-full h-full overflow-visible">
             <DashboardView
               loggedInUser={loggedInUser}
               computerBox={computerBox}
@@ -3283,109 +3301,8 @@ const App: React.FC = () => {
               </h1>
             </div>
 
-            {/* Menús de la Aplicación en la barra azul: Archivo, Vista, Ayuda */}
+            {/* Menú Ayuda en la barra azul */}
             <div className="hidden md:flex items-center gap-1 ml-4 relative" ref={menuDropdownRef}>
-              {/* Archivo */}
-              <div className="relative">
-                <button
-                  onClick={() => setActiveMenu(activeMenu === 'archivo' ? null : 'archivo')}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${activeMenu === 'archivo' ? 'bg-white/20 text-white' : 'text-sky-100 hover:bg-white/10 hover:text-white'}`}
-                >
-                  Archivo
-                </button>
-                {activeMenu === 'archivo' && (
-                  <div className="absolute left-0 mt-1 w-44 bg-white rounded-lg shadow-xl border border-slate-200 py-1 text-slate-700 z-50 text-xs animate-fadeIn">
-                    <button
-                      onClick={() => {
-                        setActiveMenu(null);
-                        if ((window as any).pywebview?.api?.quit_app) {
-                          (window as any).pywebview.api.quit_app();
-                        } else {
-                          handleLogout();
-                        }
-                      }}
-                      className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center justify-between font-medium text-red-600 cursor-pointer"
-                    >
-                      <span>Salir</span>
-                      <span className="text-[10px] text-slate-400 font-mono">Alt+F4</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Vista */}
-              <div className="relative">
-                <button
-                  onClick={() => setActiveMenu(activeMenu === 'vista' ? null : 'vista')}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${activeMenu === 'vista' ? 'bg-white/20 text-white' : 'text-sky-100 hover:bg-white/10 hover:text-white'}`}
-                >
-                  Vista
-                </button>
-                {activeMenu === 'vista' && (
-                  <div className="absolute left-0 mt-1 w-56 bg-white rounded-lg shadow-xl border border-slate-200 py-1 text-slate-700 z-50 text-xs animate-fadeIn">
-                    <button
-                      onClick={() => { setActiveMenu(null); window.location.reload(); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Recargar</span>
-                      <span className="text-[10px] text-slate-400 font-mono">F5</span>
-                    </button>
-                    <button
-                      onClick={() => { setActiveMenu(null); window.location.reload(); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Forzar recarga</span>
-                      <span className="text-[10px] text-slate-400 font-mono">Ctrl+F5</span>
-                    </button>
-                    <hr className="my-1 border-slate-150" />
-                    <button
-                      onClick={() => { setActiveMenu(null); setZoomLevel(prev => Math.min(prev + 10, 150)); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Acercar Zoom</span>
-                      <span className="text-[10px] text-slate-400 font-mono">Ctrl++</span>
-                    </button>
-                    <button
-                      onClick={() => { setActiveMenu(null); setZoomLevel(prev => Math.max(prev - 10, 70)); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Alejar Zoom</span>
-                      <span className="text-[10px] text-slate-400 font-mono">Ctrl+-</span>
-                    </button>
-                    <button
-                      onClick={() => { setActiveMenu(null); setZoomLevel(100); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Restaurar Zoom</span>
-                      <span className="text-[10px] text-slate-400 font-mono">Ctrl+0</span>
-                    </button>
-                    <hr className="my-1 border-slate-150" />
-                    <button
-                      onClick={() => { setActiveMenu(null); toggleTheme(); }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>{isDarkMode ? "Cambiar a Modo Claro" : "Cambiar a Modo Oscuro"}</span>
-                      <span className="text-xs">{isDarkMode ? "☀️" : "🌙"}</span>
-                    </button>
-                    <hr className="my-1 border-slate-150" />
-                    <button
-                      onClick={() => {
-                        setActiveMenu(null);
-                        if (document.fullscreenElement) {
-                          document.exitFullscreen().catch(e => console.log(e));
-                        } else {
-                          document.documentElement.requestFullscreen().catch(e => console.log(e));
-                        }
-                      }}
-                      className="w-full text-left px-4 py-1.5 hover:bg-slate-100 flex items-center justify-between font-medium cursor-pointer"
-                    >
-                      <span>Pantalla Completa</span>
-                      <span className="text-[10px] text-slate-400 font-mono">F11</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
               {/* Ayuda */}
               <div className="relative">
                 <button

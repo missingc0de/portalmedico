@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.4.38'
-    version = '1.4.38'
+    tag = 'v1.5.0'
+    version = '1.5.0'
     
     release_id = None
     upload_url_base = None
@@ -52,11 +52,9 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Nuevo Login Moderno:** Pantalla de inicio de sesión rediseñada con tarjeta dividida, paleta azul unificada con el encabezado y título `PORTAL MÉDICO`.\n"
-                "- **Confirmación al Cerrar:** Modal de confirmación al presionar la `X` para evitar cierres accidentales.\n"
-                "- **Ventana WebView2 Nativa (Windows):** Arrastre nativo en el hilo UI, redimensionado en los 4 bordes y esquinas, compatibilidad con Windows 11 Snap Layouts y maximizado respetando la barra de tareas.\n"
-                "- **Nuevo Inicio (Dashboard):** Reloj digital, avisos del equipo, Sudoku diario (con ranking al completarlo), notas con título y contenido, y estado del equipo en vivo.\n"
-                "- **Correcciones Clínicas:** Desencadenantes ambientales en Sala ERA, fuentes unificadas en Indicaciones y autocompletado exacto de profesión de dupla en ECICEP.\n"
+                "- **Nuevo Inicio (Dashboard) Rediseñado:** Barra de bienvenida estilo editorial con ilustración de médico joven y reloj digital, feed social de **Avisos** con compositor estilo Facebook (adjunto y pegado de fotos, negrita/cursiva, reacciones, comentarios y menciones `@usuario`), **Sudoku** diario con ranking integrado, **Notas** a ancho completo con edición en línea, fecha `DD/MM/AAAA` y prioridad en esquina superior derecha, y **Estado del Equipo** en vivo.\n"
+                "- **Notificación Flotante de Inicio de Sesión (Windows):** Ventana nativa siempre encima (`TopMost`) sobre el escritorio y cualquier otra aplicación abierta sin robar foco.\n"
+                "- **Menú Lateral Optimizado:** Acceso directo a categorías clínicas (`ECICEP`, `Control Crónico`, `Salud Mental` con Ficha de Consultoría, `Sala IRA/ERA`, `Niño Sano`, `Visita Domiciliaria`, `Enfermería`, `Abreviadas`) y pantalla completa con `F11`.\n"
                 f"- **Instalador WebView2 firmado y APK Android {tag}.**"
             ),
             'draft': False,

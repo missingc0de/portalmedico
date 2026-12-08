@@ -558,7 +558,7 @@ const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUse
 
   if (splitCards) {
     return (
-      <div className="bg-white dark:bg-[#1A1B26] rounded-2xl border-2 border-slate-700 dark:border-slate-500 shadow-xs relative overflow-hidden w-full h-full min-h-[237px] min-w-0">
+      <div className="bg-white dark:bg-[#1A1B26] rounded-2xl border border-slate-400/90 dark:border-slate-500/80 shadow-[0_6px_18px_rgba(15,23,42,0.13)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.42)] relative overflow-hidden w-full h-full min-h-[220px] min-w-0">
         {showFloatingSuccess && (
           <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 px-3 py-1 bg-emerald-600 text-white rounded-lg shadow-lg font-bold text-[11px] flex items-center gap-1.5 animate-bounce whitespace-nowrap">
             <span>🎉</span>

@@ -12,7 +12,7 @@ from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.4.38"
+APP_VERSION = "1.5.0"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():
@@ -97,6 +97,7 @@ from ctypes import wintypes
 # Global reference to prevent GC of Win32 WndProc hook
 _WNDPROC_REF = None
 _ORIG_WNDPROC = None
+_IS_FULLSCREEN = False
 
 def setup_native_windows_frameless(window):
     """
@@ -183,7 +184,7 @@ def setup_native_windows_frameless(window):
 
         def apply_corner_style(h):
             try:
-                want = DWMWCP_DONOTROUND if user32.IsZoomed(h) else DWMWCP_ROUND
+                want = DWMWCP_DONOTROUND if (_IS_FULLSCREEN or user32.IsZoomed(h)) else DWMWCP_ROUND
                 if last_corner_pref[0] != want:
                     pref = ctypes.c_int(want)
                     dwmapi.DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(pref), ctypes.sizeof(pref))
@@ -207,6 +208,16 @@ def setup_native_windows_frameless(window):
             elif msg == WM_NCCALCSIZE and wp != 0:
                 apply_corner_style(h)
                 params = ctypes.cast(lp, ctypes.POINTER(NCCALCSIZE_PARAMS)).contents
+                if _IS_FULLSCREEN:
+                    hmon = user32.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
+                    mi = MONITORINFO()
+                    mi.cbSize = ctypes.sizeof(MONITORINFO)
+                    if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                        params.rgrc[0].left = mi.rcMonitor.left
+                        params.rgrc[0].top = mi.rcMonitor.top
+                        params.rgrc[0].right = mi.rcMonitor.right
+                        params.rgrc[0].bottom = mi.rcMonitor.bottom
+                    return 0
                 if user32.IsZoomed(h):
                     hmon = user32.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
                     mi = MONITORINFO()
@@ -224,7 +235,7 @@ def setup_native_windows_frameless(window):
                     res = user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
                     params.rgrc[0].top = orig_top
                     return res
-            elif msg == WM_NCHITTEST and not user32.IsZoomed(h):
+            elif msg == WM_NCHITTEST and not _IS_FULLSCREEN and not user32.IsZoomed(h):
                 res = user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
                 if res != 1:  # Not HTCLIENT (already handled by native borders)
                     return res
@@ -279,6 +290,7 @@ class Api:
         self._window = None
         self._is_maximized = False
         self._restore_bounds = None
+        self._active_toasts = []
 
     def set_window(self, window):
         self._window = window
@@ -388,6 +400,65 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e), "maximized": self._is_maximized}
 
+    def toggle_fullscreen_window(self):
+        """Toggles true borderless fullscreen (covering the taskbar) on F11."""
+        global _IS_FULLSCREEN
+        try:
+            hwnd = self._get_hwnd()
+            if not hwnd:
+                return {"success": False}
+
+            def _do_toggle():
+                global _IS_FULLSCREEN
+                user32 = ctypes.windll.user32
+                MONITOR_DEFAULTTONEAREST = 2
+                SWP_FRAMECHANGED = 0x0020
+                SWP_SHOWWINDOW = 0x0040
+                SWP_NOZORDER = 0x0004
+
+                class MONITORINFO(ctypes.Structure):
+                    _fields_ = [
+                        ("cbSize", wintypes.DWORD),
+                        ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD),
+                    ]
+
+                if not _IS_FULLSCREEN:
+                    was_zoomed = bool(user32.IsZoomed(hwnd))
+                    rect = wintypes.RECT()
+                    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                    self._restore_bounds = (was_zoomed, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+                    _IS_FULLSCREEN = True
+                    if was_zoomed:
+                        user32.ShowWindow(hwnd, 9)  # SW_RESTORE first so SetWindowPos covers full monitor
+                    hmon = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+                    mi = MONITORINFO()
+                    mi.cbSize = ctypes.sizeof(MONITORINFO)
+                    if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                        user32.SetWindowPos(
+                            hwnd, 0,
+                            mi.rcMonitor.left, mi.rcMonitor.top,
+                            mi.rcMonitor.right - mi.rcMonitor.left,
+                            mi.rcMonitor.bottom - mi.rcMonitor.top,
+                            SWP_FRAMECHANGED | SWP_SHOWWINDOW
+                        )
+                else:
+                    _IS_FULLSCREEN = False
+                    if self._restore_bounds:
+                        was_zoomed, x, y, w, h = self._restore_bounds
+                        if was_zoomed:
+                            user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+                        else:
+                            user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+                    else:
+                        user32.ShowWindow(hwnd, 9)
+
+            self._run_on_ui_thread(_do_toggle)
+            return {"success": True, "fullscreen": not _IS_FULLSCREEN}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def is_window_maximized(self):
         try:
             hwnd = self._get_hwnd()
@@ -396,6 +467,321 @@ class Api:
         except Exception:
             pass
         return {"maximized": self._is_maximized}
+
+    def show_login_toast(self, full_name: str, avatar_url: str = ""):
+        """
+        Displays a native Windows always-on-top MSN-style floating notification toast
+        over the desktop and any other open application, without stealing focus.
+        """
+        try:
+            name_clean = (full_name or "Usuario").strip()
+            url_clean = (avatar_url or "").strip()
+
+            def _fetch_and_show():
+                avatar_bytes = None
+                if url_clean:
+                    try:
+                        if url_clean.startswith("data:image") and "," in url_clean:
+                            import base64
+                            avatar_bytes = base64.b64decode(url_clean.split(",", 1)[1])
+                        elif url_clean.startswith("http://") or url_clean.startswith("https://"):
+                            req = urllib.request.Request(
+                                url_clean,
+                                headers={"User-Agent": "Mozilla/5.0 PortalMedico"}
+                            )
+                            with urllib.request.urlopen(req, timeout=2.5, context=get_safe_ssl_context()) as resp:
+                                avatar_bytes = resp.read()
+                    except Exception:
+                        avatar_bytes = None
+
+                self._run_on_ui_thread(lambda: self._create_winforms_login_toast(name_clean, avatar_bytes))
+
+            threading.Thread(target=_fetch_and_show, daemon=True).start()
+            return {"success": True}
+        except Exception as e:
+            print("show_login_toast error:", e)
+            return {"success": False, "error": str(e)}
+
+    def _create_winforms_login_toast(self, full_name: str, avatar_bytes=None):
+        """Creates and animates a WinForms TopMost non-activating MSN toast on the UI thread."""
+        try:
+            import clr
+            clr.AddReference("System.Windows.Forms")
+            clr.AddReference("System.Drawing")
+            import System
+            from System.Windows.Forms import (
+                Form, FormBorderStyle, FormStartPosition, Screen, Timer as WinTimer, Cursors
+            )
+            from System.Drawing import (
+                Color, Size, Point, Rectangle, RectangleF, Font, FontStyle,
+                SolidBrush, Pen, Image, StringFormat, StringAlignment
+            )
+            from System.Drawing.Drawing2D import (
+                LinearGradientBrush, LinearGradientMode, SmoothingMode,
+                InterpolationMode, GraphicsPath
+            )
+            from System.Drawing.Text import TextRenderingHint
+
+            TOAST_W = 328
+            TOAST_H = 72
+            MARGIN_RIGHT = 16
+            MARGIN_BOTTOM = 16
+            GAP = 10
+
+            # Find lowest free vertical slot
+            used_slots = set(slot for slot, _ in self._active_toasts)
+            slot_idx = 0
+            while slot_idx in used_slots:
+                slot_idx += 1
+
+            work_area = Screen.PrimaryScreen.WorkingArea
+            target_x = int(work_area.Right - TOAST_W - MARGIN_RIGHT)
+            target_y = int(work_area.Bottom - TOAST_H - MARGIN_BOTTOM - slot_idx * (TOAST_H + GAP))
+            start_x = int(work_area.Right + 10)
+
+            avatar_img = None
+            avatar_stream = None
+            if avatar_bytes:
+                try:
+                    avatar_stream = System.IO.MemoryStream(bytes(avatar_bytes))
+                    avatar_img = Image.FromStream(avatar_stream)
+                except Exception:
+                    avatar_img = None
+
+            form = Form()
+            form.FormBorderStyle = getattr(FormBorderStyle, "None")
+            form.ShowInTaskbar = False
+            form.TopMost = True
+            form.StartPosition = FormStartPosition.Manual
+            form.Size = Size(TOAST_W, TOAST_H)
+            form.Location = Point(start_x, target_y)
+            form.BackColor = Color.FromArgb(244, 248, 254)
+            form.Opacity = 0.0
+            form.Cursor = Cursors.Hand
+
+            # Enable double buffering via reflection to prevent flicker
+            try:
+                prop = form.GetType().GetProperty(
+                    "DoubleBuffered",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+                )
+                if prop is not None:
+                    prop.SetValue(form, True, None)
+            except Exception:
+                pass
+
+            # Rounded corners region
+            def _make_rounded_path(rect_x, rect_y, rect_w, rect_h, radius):
+                d = radius * 2
+                path = GraphicsPath()
+                path.AddArc(rect_x, rect_y, d, d, 180, 90)
+                path.AddArc(rect_x + rect_w - d, rect_y, d, d, 270, 90)
+                path.AddArc(rect_x + rect_w - d, rect_y + rect_h - d, d, d, 0, 90)
+                path.AddArc(rect_x, rect_y + rect_h - d, d, d, 90, 90)
+                path.CloseFigure()
+                return path
+
+            try:
+                from System.Drawing import Region as DrawingRegion
+                region_path = _make_rounded_path(0, 0, TOAST_W, TOAST_H, 12)
+                form.Region = DrawingRegion(region_path)
+            except Exception:
+                pass
+
+            def _on_paint(sender, args):
+                g = args.Graphics
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit
+
+                # 1. Soft MSN blue-white gradient background
+                bg_rect = Rectangle(0, 0, TOAST_W, TOAST_H)
+                grad = LinearGradientBrush(
+                    bg_rect,
+                    Color.FromArgb(244, 248, 254),
+                    Color.FromArgb(225, 238, 252),
+                    LinearGradientMode.Vertical
+                )
+                g.FillRectangle(grad, bg_rect)
+                grad.Dispose()
+
+                # 2. Top glass sheen
+                sheen_brush = SolidBrush(Color.FromArgb(115, 255, 255, 255))
+                g.FillRectangle(sheen_brush, Rectangle(0, 0, TOAST_W, 14))
+                sheen_brush.Dispose()
+
+                # 3. Outer rounded border
+                border_path = _make_rounded_path(1, 1, TOAST_W - 2, TOAST_H - 2, 11)
+                border_pen = Pen(Color.FromArgb(148, 186, 226), 1.6)
+                g.DrawPath(border_pen, border_path)
+                border_pen.Dispose()
+                border_path.Dispose()
+
+                # 4. Double-bordered 46x46 avatar box
+                av_x, av_y, av_s = 13, 13, 46
+                outer_brush = SolidBrush(Color.FromArgb(248, 250, 252))
+                outer_pen = Pen(Color.FromArgb(178, 204, 231), 1.4)
+                g.FillRectangle(outer_brush, Rectangle(av_x, av_y, av_s, av_s))
+                g.DrawRectangle(outer_pen, Rectangle(av_x, av_y, av_s, av_s))
+                outer_brush.Dispose()
+                outer_pen.Dispose()
+
+                inner_x, inner_y, inner_s = av_x + 3, av_y + 3, av_s - 6
+                white_brush = SolidBrush(Color.White)
+                g.FillRectangle(white_brush, Rectangle(inner_x, inner_y, inner_s, inner_s))
+                white_brush.Dispose()
+
+                if avatar_img is not None:
+                    try:
+                        # Center-crop to square
+                        iw = float(avatar_img.Width)
+                        ih = float(avatar_img.Height)
+                        side = min(iw, ih)
+                        sx = (iw - side) / 2.0
+                        sy = (ih - side) / 2.0
+                        src_rect = RectangleF(sx, sy, side, side)
+                        dst_rect = RectangleF(float(inner_x), float(inner_y), float(inner_s), float(inner_s))
+                        g.DrawImage(avatar_img, dst_rect, src_rect, System.Drawing.GraphicsUnit.Pixel)
+                    except Exception:
+                        pass
+                else:
+                    # Iconic green MSN silhouette
+                    green_brush = SolidBrush(Color.FromArgb(46, 204, 113))
+                    g.FillEllipse(green_brush, inner_x + 11, inner_y + 6, 18, 18)
+                    g.FillPie(green_brush, inner_x + 5, inner_y + 24, 30, 24, 180, 180)
+                    green_brush.Dispose()
+
+                inner_pen = Pen(Color.FromArgb(208, 225, 242), 1.0)
+                g.DrawRectangle(inner_pen, Rectangle(inner_x, inner_y, inner_s, inner_s))
+                inner_pen.Dispose()
+
+                # 5. Bold MSN text
+                text_brush = SolidBrush(Color.FromArgb(15, 59, 140))
+                font_bold = Font("Segoe UI", 9.5, FontStyle.Bold)
+                sf = StringFormat()
+                sf.Alignment = StringAlignment.Near
+                sf.LineAlignment = StringAlignment.Center
+
+                msg = f"{full_name.upper()} acaba de\niniciar sesión."
+                text_rect = RectangleF(float(av_x + av_s + 12), 6.0, float(TOAST_W - (av_x + av_s + 24)), float(TOAST_H - 12))
+                g.DrawString(msg, font_bold, text_brush, text_rect, sf)
+
+                sf.Dispose()
+                font_bold.Dispose()
+                text_brush.Dispose()
+
+            form.Paint += _on_paint
+
+            # Register active toast entry
+            entry = (slot_idx, form)
+            self._active_toasts.append(entry)
+
+            # Force Win32 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST and show WITHOUT activating
+            hwnd_toast = int(form.Handle.ToInt64())
+            user32 = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            WS_EX_TOPMOST = 0x00000008
+            WS_EX_TOOLWINDOW = 0x00000080
+            WS_EX_NOACTIVATE = 0x08000000
+            SW_SHOWNOACTIVATE = 4
+            HWND_TOPMOST = -1
+            SWP_NOACTIVATE = 0x0010
+            SWP_SHOWWINDOW = 0x0040
+
+            try:
+                ex_style = user32.GetWindowLongPtrW(hwnd_toast, GWL_EXSTYLE)
+                user32.SetWindowLongPtrW(hwnd_toast, GWL_EXSTYLE, ex_style | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+            except Exception:
+                pass
+
+            try:
+                dwmapi = ctypes.windll.dwmapi
+                pref = ctypes.c_int(2)  # DWMWCP_ROUND
+                dwmapi.DwmSetWindowAttribute(hwnd_toast, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            except Exception:
+                pass
+
+            user32.ShowWindow(hwnd_toast, SW_SHOWNOACTIVATE)
+            user32.SetWindowPos(
+                hwnd_toast, HWND_TOPMOST, start_x, target_y, TOAST_W, TOAST_H,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW
+            )
+
+            # Animation state machine
+            state = {"phase": "in", "tick": 0}
+            timer = WinTimer()
+            timer.Interval = 16  # ~60fps
+
+            def _cleanup():
+                try:
+                    timer.Stop()
+                    timer.Dispose()
+                except Exception:
+                    pass
+                try:
+                    if entry in self._active_toasts:
+                        self._active_toasts.remove(entry)
+                except Exception:
+                    pass
+                try:
+                    form.Close()
+                    form.Dispose()
+                except Exception:
+                    pass
+                try:
+                    if avatar_img is not None:
+                        avatar_img.Dispose()
+                    if avatar_stream is not None:
+                        avatar_stream.Dispose()
+                except Exception:
+                    pass
+
+            def _on_click(sender, args):
+                if state["phase"] != "out":
+                    state["phase"] = "out"
+                    state["tick"] = 0
+
+            form.Click += _on_click
+
+            def _on_tick(sender, args):
+                try:
+                    state["tick"] += 1
+                    phase = state["phase"]
+                    if phase == "in":
+                        t = min(1.0, state["tick"] / 15.0)
+                        ease = 1.0 - (1.0 - t) ** 3
+                        cur_x = int(start_x + (target_x - start_x) * ease)
+                        form.Opacity = 0.98 * ease
+                        user32.SetWindowPos(
+                            hwnd_toast, HWND_TOPMOST, cur_x, target_y, TOAST_W, TOAST_H,
+                            SWP_NOACTIVATE
+                        )
+                        if t >= 1.0:
+                            state["phase"] = "hold"
+                            state["tick"] = 0
+                    elif phase == "hold":
+                        # Stay visible ~4.2 seconds (262 ticks @ 16ms)
+                        if state["tick"] >= 262:
+                            state["phase"] = "out"
+                            state["tick"] = 0
+                    elif phase == "out":
+                        t = min(1.0, state["tick"] / 14.0)
+                        ease = t * t
+                        cur_x = int(target_x + (start_x - target_x) * ease)
+                        form.Opacity = max(0.0, 0.98 * (1.0 - ease))
+                        user32.SetWindowPos(
+                            hwnd_toast, HWND_TOPMOST, cur_x, target_y, TOAST_W, TOAST_H,
+                            SWP_NOACTIVATE
+                        )
+                        if t >= 1.0:
+                            _cleanup()
+                except Exception:
+                    _cleanup()
+
+            timer.Tick += _on_tick
+            timer.Start()
+        except Exception as e:
+            print("_create_winforms_login_toast error:", e)
 
     def close_window(self):
         return self.quit_app()

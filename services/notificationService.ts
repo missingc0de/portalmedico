@@ -91,7 +91,17 @@ export const showUserConnectNotification = (
     soundService.play('/msn_login.mp3');
   }
 
-  // 1. Try Electron Notification if available
+  // 1. Try native Windows Desktop always-on-top toast (pywebview) — visible over desktop & any other open app
+  if (typeof window !== 'undefined' && (window as any).pywebview?.api?.show_login_toast) {
+    try {
+      (window as any).pywebview.api.show_login_toast(fullName, avatarUrl || '');
+      return 'external';
+    } catch (e) {
+      console.warn('Pywebview login toast error:', e);
+    }
+  }
+
+  // 2. Try Electron Notification if available
   if ((window as any).electronAPI?.showMsnNotification) {
     try {
       (window as any).electronAPI.showMsnNotification({
