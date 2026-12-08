@@ -37,7 +37,7 @@ export const AppSettingsView: React.FC<AppSettingsViewProps> = ({
   setComputerSector,
   onOpenUserProfile,
   onLogout,
-  appVersion = '1.4.37'
+  appVersion = '1.4.38'
 }) => {
   const [localBox, setLocalBox] = useState(computerBox || '');
   const [localSector, setLocalSector] = useState<Sector>(computerSector || 'Verde');

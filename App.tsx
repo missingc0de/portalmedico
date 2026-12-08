@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.4.37';
+  const APP_VERSION = '1.4.38';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -799,7 +799,14 @@ const App: React.FC = () => {
     } catch {}
   }, []);
 
+  const [isCloseConfirmOpen, setIsCloseConfirmOpen] = useState(false);
+
   const handleCloseWindow = useCallback(() => {
+    setIsCloseConfirmOpen(true);
+  }, []);
+
+  const handleConfirmCloseWindow = useCallback(() => {
+    setIsCloseConfirmOpen(false);
     try {
       if ((window as any).pywebview?.api?.close_window) {
         (window as any).pywebview.api.close_window();
@@ -4181,6 +4188,46 @@ const App: React.FC = () => {
                 className="px-6 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs shadow-md transition-colors cursor-pointer"
               >
                 Aceptar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmación para cerrar la aplicación */}
+      {isCloseConfirmOpen && (
+        <div
+          className="fixed inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 z-[9999] animate-fadeIn font-sans"
+          onClick={() => setIsCloseConfirmOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#1A1B26] rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-[#2E303E] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-sky-600 to-sky-700 px-5 py-3.5 text-white flex items-center gap-2.5">
+              <svg className="w-5 h-5 text-white shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
+                <rect x="30" y="10" width="40" height="80" rx="5" />
+                <rect x="10" y="30" width="80" height="40" rx="5" />
+              </svg>
+              <h3 className="text-sm font-bold tracking-tight">Cerrar PORTAL MÉDICO</h3>
+            </div>
+            <div className="p-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              ¿Estás seguro/a de que deseas cerrar la aplicación?
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#16161E] border-t border-slate-200 dark:border-[#2E303E] flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsCloseConfirmOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-[#1E1F2A] border border-slate-200 dark:border-[#2E303E] hover:bg-slate-100 dark:hover:bg-[#252736] transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCloseWindow}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 shadow-sm transition-colors cursor-pointer"
+              >
+                Cerrar aplicación
               </button>
             </div>
           </div>

@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.4.37'
-    version = '1.4.37'
+    tag = 'v1.4.38'
+    version = '1.4.38'
     
     release_id = None
     upload_url_base = None
@@ -52,12 +52,11 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Nuevo Inicio (Dashboard):** Nuevo diseño integrado con reloj digital, avisos del equipo, Sudoku diario (con ranking al completarlo), notas con título/contenido y estado del equipo en vivo (en línea + desconectados ordenados por última conexión, ficha clínica reciente con color por programa, sector y box).\n"
-                "- **Urgencia No Programada en Barra Lateral:** Bloque compacto en el menú izquierdo con acceso directo al calendario completo.\n"
-                "- **Ventana Integrada sin Bordes (Windows):** Barra de título integrada, compatibilidad con Windows 11 Snap Layouts, maximizado respetando la barra de tareas y esquinas dinámicas.\n"
-                "- **Optimización de Rendimiento:** Carga diferida (`React.lazy`) en fichas clínicas, empaquetado liviano (`--onedir`) y servidor local multihilo (`ThreadingTCPServer`).\n"
-                "- **Chat PTT (Walkie-Talkie):** Botón PTT en chats individuales con reproducción automática de audios entrantes.\n"
-                "- **Correcciones Clínicas:** Desencadenantes ambientales visibles en Sala ERA, fuentes unificadas en bloques de Indicaciones y autocompletado exacto de profesión de dupla en Ingreso/Control ECICEP.\n"
+                "- **Nuevo Login Moderno:** Pantalla de inicio de sesión rediseñada con tarjeta dividida, paleta azul unificada con el encabezado y título `PORTAL MÉDICO`.\n"
+                "- **Confirmación al Cerrar:** Modal de confirmación al presionar la `X` para evitar cierres accidentales.\n"
+                "- **Ventana WebView2 Nativa (Windows):** Arrastre nativo en el hilo UI, redimensionado en los 4 bordes y esquinas, compatibilidad con Windows 11 Snap Layouts y maximizado respetando la barra de tareas.\n"
+                "- **Nuevo Inicio (Dashboard):** Reloj digital, avisos del equipo, Sudoku diario (con ranking al completarlo), notas con título y contenido, y estado del equipo en vivo.\n"
+                "- **Correcciones Clínicas:** Desencadenantes ambientales en Sala ERA, fuentes unificadas en Indicaciones y autocompletado exacto de profesión de dupla en ECICEP.\n"
                 f"- **Instalador WebView2 firmado y APK Android {tag}.**"
             ),
             'draft': False,
