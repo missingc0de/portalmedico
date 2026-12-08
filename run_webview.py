@@ -192,6 +192,16 @@ def setup_native_windows_frameless(window):
                 pass
 
         def custom_wndproc(h, msg, wp, lp):
+            WM_NCHITTEST = 0x0084
+            HTTOP = 12
+            HTTOPLEFT = 13
+            HTTOPRIGHT = 14
+            HTLEFT = 10
+            HTRIGHT = 11
+            HTBOTTOM = 15
+            HTBOTTOMLEFT = 16
+            HTBOTTOMRIGHT = 17
+
             if msg == WM_SIZE:
                 apply_corner_style(h)
             elif msg == WM_NCCALCSIZE and wp != 0:
@@ -206,7 +216,44 @@ def setup_native_windows_frameless(window):
                         params.rgrc[0].top = mi.rcWork.top
                         params.rgrc[0].right = mi.rcWork.right
                         params.rgrc[0].bottom = mi.rcWork.bottom
-                return 0
+                    return 0
+                else:
+                    # Keep native invisible Windows 11 resize borders on left/right/bottom
+                    # while removing ONLY the top native titlebar!
+                    orig_top = params.rgrc[0].top
+                    res = user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
+                    params.rgrc[0].top = orig_top
+                    return res
+            elif msg == WM_NCHITTEST and not user32.IsZoomed(h):
+                res = user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
+                if res != 1:  # Not HTCLIENT (already handled by native borders)
+                    return res
+                x = ctypes.c_short(lp & 0xFFFF).value
+                y = ctypes.c_short((lp >> 16) & 0xFFFF).value
+                rect = wintypes.RECT()
+                if user32.GetWindowRect(h, ctypes.byref(rect)):
+                    border = 7
+                    on_left = x < rect.left + border
+                    on_right = x >= rect.right - border
+                    on_top = y < rect.top + border
+                    on_bottom = y >= rect.bottom - border
+                    if on_top and on_left:
+                        return HTTOPLEFT
+                    if on_top and on_right:
+                        return HTTOPRIGHT
+                    if on_bottom and on_left:
+                        return HTBOTTOMLEFT
+                    if on_bottom and on_right:
+                        return HTBOTTOMRIGHT
+                    if on_top:
+                        return HTTOP
+                    if on_bottom:
+                        return HTBOTTOM
+                    if on_left:
+                        return HTLEFT
+                    if on_right:
+                        return HTRIGHT
+                return res
             return user32.CallWindowProcW(_ORIG_WNDPROC, h, msg, wp, lp)
 
         global _WNDPROC_REF, _ORIG_WNDPROC
@@ -245,16 +292,62 @@ class Api:
             pass
         return 0
 
+    def _run_on_ui_thread(self, fn):
+        native_form = getattr(self._window, 'native', None)
+        if native_form is None:
+            fn()
+            return
+        try:
+            import System
+            if native_form.InvokeRequired:
+                native_form.BeginInvoke(System.Action(fn))
+            else:
+                fn()
+        except Exception:
+            fn()
+
     def start_window_drag(self):
-        """Initiates a true Win32 native titlebar drag so Windows 11 Snap Layouts & Aero Snap work."""
+        """Initiates a true Win32 native titlebar drag on the UI thread so moving & Windows 11 Snap Layouts work."""
         try:
             hwnd = self._get_hwnd()
             if hwnd:
-                user32 = ctypes.windll.user32
-                WM_NCLBUTTONDOWN = 0x00A1
-                HTCAPTION = 2
-                user32.ReleaseCapture()
-                user32.PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+                def _do_drag():
+                    user32 = ctypes.windll.user32
+                    WM_NCLBUTTONDOWN = 0x00A1
+                    HTCAPTION = 2
+                    pt = wintypes.POINT()
+                    user32.GetCursorPos(ctypes.byref(pt))
+                    lparam = (pt.y << 16) | (pt.x & 0xFFFF)
+                    user32.ReleaseCapture()
+                    user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, lparam)
+                self._run_on_ui_thread(_do_drag)
+                return {"success": True}
+            return {"success": False}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def start_window_resize(self, edge: str):
+        """Initiates native Win32 border resize from the UI thread."""
+        try:
+            hwnd = self._get_hwnd()
+            edge_map = {
+                'left': 10, 'right': 11, 'top': 12,
+                'top-left': 13, 'top-right': 14, 'bottom': 15,
+                'bottom-left': 16, 'bottom-right': 17
+            }
+            ht = edge_map.get(edge, 0)
+            if hwnd and ht:
+                def _do_resize():
+                    user32 = ctypes.windll.user32
+                    if user32.IsZoomed(hwnd):
+                        return
+                    WM_NCLBUTTONDOWN = 0x00A1
+                    pt = wintypes.POINT()
+                    user32.GetCursorPos(ctypes.byref(pt))
+                    lparam = (pt.y << 16) | (pt.x & 0xFFFF)
+                    user32.ReleaseCapture()
+                    user32.SendMessageW(hwnd, WM_NCLBUTTONDOWN, ht, lparam)
+                self._run_on_ui_thread(_do_resize)
                 return {"success": True}
             return {"success": False}
         except Exception as e:

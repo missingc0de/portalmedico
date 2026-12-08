@@ -1,6 +1,7 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { User } from '../types';
 import RegisterModal from './RegisterModal';
+import { Eye, EyeOff, Check, Users, ChevronDown } from 'lucide-react';
 
 interface LoginFormProps {
   onLoginSuccess: (username: string, rememberMe: boolean, box: string, sector: string) => void;
@@ -10,6 +11,7 @@ interface LoginFormProps {
 const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [box, setBox] = useState(localStorage.getItem('computerBox') || '');
   const [sector, setSector] = useState(localStorage.getItem('computerSector') || '');
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +28,12 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
     }
   }, []);
 
+  const isUsernameValid = useMemo(() => {
+    const trimmed = usernameInput.trim().toLowerCase();
+    if (!trimmed) return false;
+    return users.some((u) => u.username.toLowerCase() === trimmed);
+  }, [usernameInput, users]);
+
   const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -36,11 +44,9 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
 
     if (foundUser) {
       if (foundUser.password === passwordInput.trim()) {
-        // Save box and sector
         localStorage.setItem('computerBox', box);
         localStorage.setItem('computerSector', sector);
 
-        // Save credentials if Remember Me is checked
         if (rememberMe) {
           localStorage.setItem('rememberMe', 'true');
           localStorage.setItem('rememberedUsername', usernameInput.trim());
@@ -51,7 +57,6 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
           localStorage.removeItem('rememberedPassword');
         }
 
-        // Save low resources state
         localStorage.setItem('lowResources', lowResources ? 'true' : 'false');
 
         onLoginSuccess(foundUser.username, rememberMe, box, sector);
@@ -64,7 +69,6 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
   }, [usernameInput, passwordInput, users, onLoginSuccess, rememberMe, box, sector, lowResources]);
 
   const handleGuestLogin = () => {
-    // Save low resources state for guest login too
     localStorage.setItem('lowResources', lowResources ? 'true' : 'false');
 
     const guestUser = users.find(u => u.username === 'house');
@@ -72,209 +76,278 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess, users }) => {
       onLoginSuccess(guestUser.username, false, box || '1', sector || 'VERDE');
     } else {
       onLoginSuccess('house', false, box || '1', sector || 'VERDE');
-      console.warn("Gregory House user not found in users list, using hardcoded fallback for guest login.");
     }
   };
 
   return (
     <>
-      <div className="flex items-center justify-center min-h-[calc(100vh-160px)] sm:min-h-[calc(100vh-180px)] w-full relative py-4">
-        <div className="flex flex-col md:flex-row w-full max-w-5xl bg-white shadow-2xl rounded-2xl overflow-hidden min-h-[500px] z-10 relative border border-slate-100">
+      <div className="flex items-center justify-center min-h-[calc(100vh-110px)] w-full relative px-3 sm:px-6 py-4">
+        <div className="flex flex-col md:flex-row w-full max-w-[920px] bg-white dark:bg-[#1A1B26] shadow-2xl rounded-[28px] overflow-hidden p-2.5 sm:p-3 gap-2 border border-slate-200/80 dark:border-[#2E303E] z-10 relative">
 
-          {/* Left Side: Decorative Medical Theme */}
-          <div className="hidden md:flex flex-col w-5/12 bg-sky-600 text-white p-8 relative overflow-hidden justify-between">
-            {/* Background elements */}
-            <div className="absolute top-10 -left-10 w-40 h-40 bg-sky-500 rounded-full mix-blend-multiply filter blur-xl opacity-70"></div>
-            <div className="absolute bottom-10 -right-10 w-40 h-40 bg-blue-500 rounded-full mix-blend-multiply filter blur-xl opacity-70"></div>
+          {/* Left Side: Vibrant Blue Gradient Panel (inspired by reference) */}
+          <div
+            className="hidden md:flex flex-col w-[48%] rounded-[22px] text-white p-7 relative overflow-hidden justify-between min-h-[540px]"
+            style={{
+              background:
+                'radial-gradient(circle at 72% 38%, #67c3ff 0%, #3b82f6 38%, #2540dc 76%, #1b28b8 100%)',
+            }}
+          >
+            {/* Soft luminous mesh glows */}
+            <div className="pointer-events-none absolute -top-16 -left-16 w-64 h-64 rounded-full bg-[#1e2cc8]/60 blur-3xl" />
+            <div className="pointer-events-none absolute bottom-12 -right-12 w-56 h-56 rounded-full bg-[#7dd3fc]/40 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-16 left-1/3 w-64 h-64 rounded-full bg-[#1d31c6]/70 blur-3xl" />
 
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-center">
-              {/* Floating Cards simulating medical dashboard */}
-              <div className="relative w-full max-w-[280px] h-56 mt-4">
-
-                {/* Card 1 */}
-                <div className="absolute top-0 left-2 bg-white text-slate-800 p-4 rounded-xl shadow-lg w-48 transform -rotate-6 transition-transform hover:rotate-0 hover:scale-105 duration-300">
-                  <div className="flex items-center space-x-2 mb-3">
-                    <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center text-rose-600">
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
-                    </div>
-                    <div className="text-xs font-bold text-slate-700">Ingreso ECICEP</div>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="h-2 bg-slate-100 rounded w-full"></div>
-                    <div className="h-2 bg-slate-100 rounded w-4/5"></div>
-                    <div className="h-2 bg-slate-100 rounded w-3/4"></div>
-                  </div>
-                </div>
-
-                {/* Card 2 */}
-                <div className="absolute bottom-0 right-0 bg-white text-slate-800 p-3 rounded-xl shadow-lg w-44 transform rotate-3 transition-transform hover:rotate-0 hover:scale-105 duration-300">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-bold text-slate-700 leading-tight">Receta médica</div>
-                      <div className="text-[8px] text-slate-400">Genera el documento .pdf</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Card 3 (Center) */}
-                <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white text-slate-800 p-4 rounded-2xl shadow-xl transition-transform hover:scale-110 duration-300">
-                  <div className="w-12 h-12 bg-sky-100 rounded-xl flex items-center justify-center text-sky-600">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" /></svg>
-                  </div>
-                </div>
-
+            {/* Top-left Brand */}
+            <div className="relative z-10 flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-xs">
+                <svg className="w-4 h-4 text-white" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
+                  <rect x="30" y="10" width="40" height="80" rx="6" />
+                  <rect x="10" y="30" width="80" height="40" rx="6" />
+                </svg>
               </div>
+              <span className="text-sm font-semibold tracking-tight text-white/95">Portal Médico</span>
             </div>
 
-            <div className="relative z-10 text-center mt-auto pb-2">
-              <h3 className="text-lg font-bold mb-1">¡La herramienta definitiva!</h3>
-              <p className="text-sky-100 text-xs leading-relaxed">
-                Genera rápidamente fichas clínicas, recetas médicas, certificados, documentos y mucho más.
-              </p>
+            {/* Bottom Hero + 3 Step Cards */}
+            <div className="relative z-10 mt-auto space-y-5">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-[11px] font-medium text-white shadow-2xs">
+                  <span>CESFAM San Juan • Atención Primaria</span>
+                </div>
+                <h1 className="text-[32px] lg:text-[34px] font-bold tracking-tight text-white leading-[1.12]">
+                  Comienza tu Jornada
+                </h1>
+                <p className="text-xs text-white/85 leading-relaxed max-w-[300px]">
+                  Sigue estos simples pasos para acceder a tus fichas clínicas, recetas y herramientas.
+                </p>
+              </div>
+
+              {/* 3 Step Cards */}
+              <div className="grid grid-cols-3 gap-2.5 pt-1">
+                {/* Step 1: Active white card */}
+                <div className="bg-white text-slate-800 rounded-2xl p-3 flex flex-col justify-between min-h-[108px] shadow-md">
+                  <div className="w-6 h-6 rounded-full bg-[#2447e5] text-white text-[11px] font-bold flex items-center justify-center">
+                    1
+                  </div>
+                  <p className="text-[11px] font-bold text-slate-800 leading-snug">
+                    Ingresa con tu usuario
+                  </p>
+                </div>
+
+                {/* Step 2: Glass card */}
+                <div className="bg-white/15 backdrop-blur-md border border-white/25 text-white rounded-2xl p-3 flex flex-col justify-between min-h-[108px]">
+                  <div className="w-6 h-6 rounded-full bg-white/20 border border-white/30 text-white text-[11px] font-semibold flex items-center justify-center">
+                    2
+                  </div>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Elige tu Box y Sector
+                  </p>
+                </div>
+
+                {/* Step 3: Glass card */}
+                <div className="bg-white/15 backdrop-blur-md border border-white/25 text-white rounded-2xl p-3 flex flex-col justify-between min-h-[108px]">
+                  <div className="w-6 h-6 rounded-full bg-white/20 border border-white/30 text-white text-[11px] font-semibold flex items-center justify-center">
+                    3
+                  </div>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Gestiona tus atenciones
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Right Side: Login Form */}
-          <div className="w-full md:w-7/12 p-6 sm:p-8 flex flex-col justify-center bg-white relative">
-            <div className="w-full max-w-sm mx-auto">
-              <div className="flex flex-col items-center text-center space-y-1 mb-4">
-                <div className="w-12 h-12 bg-sky-50 rounded-full flex items-center justify-center mb-1 shadow-sm border border-sky-100">
-                  <svg className="h-6 w-6 text-sky-600" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
+          {/* Right Side: Clean Minimalist Form */}
+          <div className="w-full md:w-[52%] px-5 sm:px-9 py-6 sm:py-8 flex flex-col justify-center bg-white dark:bg-[#1A1B26] rounded-[22px]">
+            <div className="w-full max-w-[360px] mx-auto">
+              <div className="text-center mb-6">
+                <div className="md:hidden inline-flex w-10 h-10 bg-sky-50 rounded-xl items-center justify-center mb-2 border border-sky-100">
+                  <svg className="h-5 w-5 text-[#2447e5]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
                     <rect x="30" y="10" width="40" height="80" rx="5" />
                     <rect x="10" y="30" width="80" height="40" rx="5" />
                   </svg>
                 </div>
-                <h2 className="text-xl font-bold text-slate-800 tracking-tight">¡Bienvenido!</h2>
-                <p className="text-xs text-slate-500">Portal de Profesionales - CESFAM San Juan</p>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+                  Iniciar Sesión
+                </h2>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="relative">
-                  <input
-                    type="text"
-                    id="username"
-                    name="username"
-                    placeholder="Usuario (Ej: House)"
-                    value={usernameInput}
-                    onChange={(e) => setUsernameInput(e.target.value)}
-                    required
-                    className="w-full pl-4 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
-                  />
-                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <input
-                    type="password"
-                    id="password"
-                    name="password"
-                    placeholder="Contraseña"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    required
-                    className="w-full pl-4 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
-                  />
-                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {/* Usuario */}
+                <div>
+                  <label htmlFor="username" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Usuario
+                  </label>
                   <div className="relative">
-                    <select
-                      id="box"
-                      value={box}
-                      onChange={(e) => setBox(e.target.value)}
+                    <input
+                      type="text"
+                      id="username"
+                      name="username"
+                      placeholder="Ej: house"
+                      value={usernameInput}
+                      onChange={(e) => setUsernameInput(e.target.value)}
                       required
-                      className="w-full pl-4 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 appearance-none focus:bg-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
-                    >
-                      <option value="" disabled hidden>Box</option>
-                      {[...Array(12)].map((_, i) => (
-                        <option key={i + 1} value={(i + 1).toString()}>Box {i + 1}</option>
-                      ))}
-                    </select>
-                    <div className="absolute inset-y-0 right-0 pr-2 flex items-center pointer-events-none">
-                      <svg className="h-4 w-4 text-slate-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                      className="w-full pl-3.5 pr-9 py-2.5 bg-[#f5f6f8] dark:bg-[#16161E] border border-transparent focus:border-[#2447e5] focus:bg-white dark:focus:bg-[#1E1F2A] rounded-xl text-sm text-slate-800 dark:text-white placeholder-slate-400 outline-none transition-all"
+                    />
+                    {isUsernameValid && (
+                      <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-emerald-500">
+                        <Check className="w-4 h-4 stroke-[2.5]" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Box y Sector (2 columns) */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="box" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Box
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="box"
+                        value={box}
+                        onChange={(e) => setBox(e.target.value)}
+                        required
+                        className="w-full pl-3.5 pr-8 py-2.5 bg-[#f5f6f8] dark:bg-[#16161E] border border-transparent focus:border-[#2447e5] focus:bg-white dark:focus:bg-[#1E1F2A] rounded-xl text-sm text-slate-700 dark:text-slate-200 appearance-none outline-none transition-all cursor-pointer"
+                      >
+                        <option value="" disabled hidden>Seleccionar</option>
+                        {[...Array(12)].map((_, i) => (
+                          <option key={i + 1} value={(i + 1).toString()}>Box {i + 1}</option>
+                        ))}
+                      </select>
+                      <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
+                        <ChevronDown className="w-4 h-4" />
+                      </div>
                     </div>
                   </div>
 
-                  <div className="relative">
-                    <select
-                      id="sector"
-                      value={sector}
-                      onChange={(e) => setSector(e.target.value)}
-                      required
-                      className="w-full pl-4 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-600 appearance-none focus:bg-white focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-colors"
-                    >
-                      <option value="" disabled hidden>Sector</option>
-                      {['VERDE', 'AMARILLO', 'NARANJO', 'AZUL', 'ROJO', 'FARMACIA', 'ZÓCALO', 'SOME CENTRAL', 'PUNTA MIRA'].map(s => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                    <div className="absolute inset-y-0 right-0 pr-2 flex items-center pointer-events-none">
-                      <svg className="h-4 w-4 text-slate-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                  <div>
+                    <label htmlFor="sector" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Sector
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="sector"
+                        value={sector}
+                        onChange={(e) => setSector(e.target.value)}
+                        required
+                        className="w-full pl-3.5 pr-8 py-2.5 bg-[#f5f6f8] dark:bg-[#16161E] border border-transparent focus:border-[#2447e5] focus:bg-white dark:focus:bg-[#1E1F2A] rounded-xl text-sm text-slate-700 dark:text-slate-200 appearance-none outline-none transition-all cursor-pointer"
+                      >
+                        <option value="" disabled hidden>Seleccionar</option>
+                        {['VERDE', 'AMARILLO', 'NARANJO', 'AZUL', 'ROJO', 'FARMACIA', 'ZÓCALO', 'SOME CENTRAL', 'PUNTA MIRA'].map(s => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                      <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
+                        <ChevronDown className="w-4 h-4" />
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pt-0.5 gap-1.5">
-                  <label className="flex items-center space-x-2 cursor-pointer group">
+                {/* Contraseña */}
+                <div>
+                  <label htmlFor="password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Contraseña
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      id="password"
+                      name="password"
+                      placeholder="••••••••••••"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      required
+                      className="w-full pl-3.5 pr-10 py-2.5 bg-[#f5f6f8] dark:bg-[#16161E] border border-transparent focus:border-[#2447e5] focus:bg-white dark:focus:bg-[#1E1F2A] rounded-xl text-sm text-slate-800 dark:text-white placeholder-slate-400 outline-none transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(prev => !prev)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                      tabIndex={-1}
+                      title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Opciones: Recordar usuario / Bajos recursos */}
+                <div className="flex items-center justify-between pt-0.5 gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer group">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 transition-colors cursor-pointer"
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-[#2447e5] focus:ring-[#2447e5] cursor-pointer"
                     />
-                    <span className="text-xs font-medium text-slate-500 group-hover:text-slate-700 transition-colors">Recordar usuario</span>
+                    <span className="text-[11.5px] font-medium text-slate-500 group-hover:text-slate-700 dark:text-slate-400">
+                      Recordar usuario
+                    </span>
                   </label>
-                  <label className="flex items-center space-x-2 cursor-pointer group">
+                  <label className="flex items-center gap-2 cursor-pointer group">
                     <input
                       type="checkbox"
                       checked={lowResources}
                       onChange={(e) => setLowResources(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 transition-colors cursor-pointer"
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-[#2447e5] focus:ring-[#2447e5] cursor-pointer"
                     />
-                    <span className="text-xs font-medium text-slate-500 group-hover:text-slate-700 transition-colors">Bajos recursos</span>
+                    <span className="text-[11.5px] font-medium text-slate-500 group-hover:text-slate-700 dark:text-slate-400">
+                      Bajos recursos
+                    </span>
                   </label>
                 </div>
 
                 {error && (
-                  <div className="bg-red-50 text-red-600 text-xs font-medium p-2.5 rounded-lg flex items-center space-x-2 border border-red-100">
+                  <div className="bg-red-50 text-red-600 text-xs font-medium px-3 py-2 rounded-xl flex items-center gap-2 border border-red-100">
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     <span>{error}</span>
                   </div>
                 )}
 
-                <div className="pt-1 space-y-2">
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2 transition-all cursor-pointer"
-                  >
-                    Iniciar sesión
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleGuestLogin}
-                    className="w-full py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 transition-all flex items-center justify-center space-x-2 group cursor-pointer"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-slate-400 group-hover:text-sky-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                    <span>Ingresar como invitado</span>
-                  </button>
-                </div>
+                {/* Primary CTA */}
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-[#2447e5] hover:bg-[#1c3ad0] text-white rounded-xl text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#2447e5] focus:ring-offset-2 transition-all cursor-pointer mt-1"
+                >
+                  Continuar
+                </button>
               </form>
 
-              <div className="mt-6 text-center text-xs text-slate-500">
+              {/* Register link */}
+              <div className="mt-3.5 text-center text-xs text-slate-500 dark:text-slate-400">
                 ¿No tienes una cuenta aún?{' '}
-                <button onClick={() => setIsRegisterModalOpen(true)} className="text-sky-600 font-bold hover:text-sky-700 hover:underline transition-colors focus:outline-none cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setIsRegisterModalOpen(true)}
+                  className="text-[#2447e5] font-bold hover:underline transition-colors focus:outline-none cursor-pointer"
+                >
                   Regístrate
                 </button>
               </div>
+
+              {/* Or Divider */}
+              <div className="my-3.5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200 dark:bg-[#2E303E]" />
+                <span className="text-[11px] font-medium text-slate-400">o</span>
+                <div className="h-px flex-1 bg-slate-200 dark:bg-[#2E303E]" />
+              </div>
+
+              {/* Secondary Guest Button */}
+              <button
+                type="button"
+                onClick={handleGuestLogin}
+                className="w-full py-2.5 bg-white dark:bg-[#1E1F2A] border border-slate-200 dark:border-[#2E303E] hover:bg-slate-50 dark:hover:bg-[#252736] text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-[#2447e5]" />
+                <span>Ingresar como invitado</span>
+              </button>
+
+              <p className="mt-4 text-center text-[10.5px] text-slate-400 leading-relaxed">
+                Portal de Profesionales • CESFAM San Juan
+              </p>
             </div>
           </div>
 

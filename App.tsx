@@ -773,6 +773,15 @@ const App: React.FC = () => {
     } catch {}
   }, [isDesktopFrameless]);
 
+  const handleStartWindowResize = useCallback((edge: string) => (e: React.MouseEvent) => {
+    if (!isDesktopFrameless || isWindowMaximized || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      (window as any).pywebview?.api?.start_window_resize?.(edge);
+    } catch {}
+  }, [isDesktopFrameless, isWindowMaximized]);
+
   const handleMinimizeWindow = useCallback(() => {
     try {
       (window as any).pywebview?.api?.minimize_window?.();
@@ -3166,6 +3175,13 @@ const App: React.FC = () => {
     <ErrorBoundary fallbackTitle="Se produjo un error en la aplicación">
       <div className="h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-slate-100 dark:bg-[#16161E] font-sans flex flex-col">
       <header className="bg-gradient-to-r from-sky-600 to-sky-700 shadow-md text-white sticky top-0 z-50 select-none">
+        {isDesktopFrameless && !isWindowMaximized && (
+          <>
+            <div onMouseDown={handleStartWindowResize('top')} className="fixed top-0 left-2 right-2 h-[5px] cursor-ns-resize z-[9998]" />
+            <div onMouseDown={handleStartWindowResize('top-left')} className="fixed top-0 left-0 w-2.5 h-2.5 cursor-nwse-resize z-[9999]" />
+            <div onMouseDown={handleStartWindowResize('top-right')} className="fixed top-0 right-0 w-2.5 h-2.5 cursor-nesw-resize z-[9999]" />
+          </>
+        )}
         <div className={`w-full pl-3 sm:pl-5 ${isDesktopFrameless ? 'pr-0' : 'pr-3 sm:pr-6'} h-12 flex justify-between items-center gap-x-2 sm:gap-x-3`}>
           <div className="flex items-center flex-shrink-0 min-w-0">
             {/* Hamburger button on mobile (LEFT side) */}
