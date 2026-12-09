@@ -29,6 +29,11 @@ import {
 } from 'lucide-react';
 import EnviarPcModal from './EnviarPcModal';
 import { db } from '../services/firebase';
+import {
+  loadLocalNotes,
+  saveNotesEverywhere,
+  subscribeUserNotesSync,
+} from '../services/notesSyncService';
 import { collection, query, orderBy, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 
 interface Aviso {
@@ -269,15 +274,16 @@ const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
     setIsAddAvisoOpen(false);
   };
 
-  // Tasks state - BLANK by default as requested
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = localStorage.getItem(`portal_tasks_${loggedInUser.username}`);
-    return saved ? JSON.parse(saved) : [];
-  });
+  // Tasks state - synced locally + Firebase user_notes
+  const [tasks, setTasks] = useState<Task[]>(() => loadLocalNotes(loggedInUser.username) as Task[]);
 
   useEffect(() => {
-    localStorage.setItem(`portal_tasks_${loggedInUser.username}`, JSON.stringify(tasks));
-  }, [tasks, loggedInUser.username]);
+    setTasks(loadLocalNotes(loggedInUser.username) as Task[]);
+    const unsub = subscribeUserNotesSync(loggedInUser.username, (merged) => {
+      setTasks(merged as Task[]);
+    });
+    return () => unsub();
+  }, [loggedInUser.username]);
 
   // Task modal state
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
@@ -286,24 +292,42 @@ const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
   const [newTaskDueDate, setNewTaskDueDate] = useState('Hoy');
 
   const toggleTaskCompletion = (taskId: string) => {
-    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, completed: !t.completed } : t));
+    const now = Date.now();
+    setTasks(prev => {
+      const next = prev.map(t => t.id === taskId ? { ...t, completed: !t.completed, updatedAt: now } : t);
+      saveNotesEverywhere(loggedInUser.username, next as any);
+      return next;
+    });
   };
 
   const deleteTask = (taskId: string) => {
-    setTasks(prev => prev.filter(t => t.id !== taskId));
+    setTasks(prev => {
+      const next = prev.filter(t => t.id !== taskId);
+      saveNotesEverywhere(loggedInUser.username, next as any, taskId);
+      return next;
+    });
   };
 
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
-    const newTask: Task = {
-      id: Date.now().toString(),
+    const now = Date.now();
+    const d = new Date(now);
+    const dateLabel = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const newTask: Task & { dateLabel?: string; updatedAt?: number } = {
+      id: now.toString(),
       title: newTaskTitle.trim(),
       priority: newTaskPriority,
       dueDate: newTaskDueDate,
       completed: false,
+      dateLabel,
+      updatedAt: now,
     };
-    setTasks(prev => [newTask, ...prev]);
+    setTasks(prev => {
+      const next = [newTask, ...prev];
+      saveNotesEverywhere(loggedInUser.username, next as any);
+      return next;
+    });
     setNewTaskTitle('');
     setIsAddTaskOpen(false);
   };

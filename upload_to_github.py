@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.0'
-    version = '1.5.0'
+    tag = 'v1.5.1'
+    version = '1.5.1'
     
     release_id = None
     upload_url_base = None
@@ -52,10 +52,11 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Nuevo Inicio (Dashboard) Rediseñado:** Barra de bienvenida estilo editorial con ilustración de médico joven y reloj digital, feed social de **Avisos** con compositor estilo Facebook (adjunto y pegado de fotos, negrita/cursiva, reacciones, comentarios y menciones `@usuario`), **Sudoku** diario con ranking integrado, **Notas** a ancho completo con edición en línea, fecha `DD/MM/AAAA` y prioridad en esquina superior derecha, y **Estado del Equipo** en vivo.\n"
-                "- **Notificación Flotante de Inicio de Sesión (Windows):** Ventana nativa siempre encima (`TopMost`) sobre el escritorio y cualquier otra aplicación abierta sin robar foco.\n"
-                "- **Menú Lateral Optimizado:** Acceso directo a categorías clínicas (`ECICEP`, `Control Crónico`, `Salud Mental` con Ficha de Consultoría, `Sala IRA/ERA`, `Niño Sano`, `Visita Domiciliaria`, `Enfermería`, `Abreviadas`) y pantalla completa con `F11`.\n"
-                f"- **Instalador WebView2 firmado y APK Android {tag}.**"
+                "- **Sincronización Dual de Notas (Local + Firebase):** Las notas ahora se guardan tanto localmente como en Firebase, sincronizándose automáticamente entre distintos computadores/dispositivos y conservando respaldo local.\n"
+                "- **Menú de Fonos CESFAM San Juan:** Nuevo acceso directo debajo de **Enlaces externos** con los 15 anexos ordenados en una ventana flotante sobre todo y botón de copiado rápido.\n"
+                "- **Enlaces Externos Restaurado y Corregido:** Menú de enlaces externos de vuelta debajo de **Herramientas**, con modal siempre encima de todo (sin superposición de sombras del Sudoku).\n"
+                "- **Diseño Móvil Restaurado:** En teléfonos / APK Android, Inicio vuelve a mostrar el diseño móvil original (`MainMenuDashboard`), manteniendo el nuevo dashboard para escritorio.\n"
+                f"- **Instalador WebView2 firmado (v1.5.1) y APK Android {tag}.**"
             ),
             'draft': False,
             'prerelease': False,

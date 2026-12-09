@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Home,
   ClipboardList,
@@ -122,9 +123,28 @@ interface MenuCategory {
   label: string;
   icon: React.ComponentType<any>;
   directView?: View;
+  onAction?: () => void;
   subGroups?: SubGroup[];
   items?: MenuItem[];
 }
+
+const CESFAM_PHONES: Array<{ lugar: string; fono: string }> = [
+  { lugar: 'SOME Amarillo', fono: '231' },
+  { lugar: 'SOME Naranjo', fono: '232' },
+  { lugar: 'SOME Verde', fono: '219' },
+  { lugar: 'Jefa SOME', fono: '206' },
+  { lugar: 'SOME Central', fono: '251 / 204' },
+  { lugar: 'Farmacia', fono: '249' },
+  { lugar: 'OIRS', fono: '250' },
+  { lugar: 'Sector Rojo', fono: '262' },
+  { lugar: 'GES - Interconsulta', fono: '252' },
+  { lugar: 'CCR', fono: '254' },
+  { lugar: 'Sala ERA', fono: '255' },
+  { lugar: 'Sala IRA', fono: '256' },
+  { lugar: 'Vacunatorio', fono: '257' },
+  { lugar: 'Procedimiento', fono: '260' },
+  { lugar: 'Toma de muestra', fono: '259' },
+];
 
 const EXTERNAL_LINKS_DATA = {
   cyb: {
@@ -264,10 +284,12 @@ const Sidebar: React.FC<SidebarProps> = ({
     abreviadas: false,
     calcs: false,
     specials: false,
+    externals: false,
   });
 
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [activeModalLink, setActiveModalLink] = useState<keyof typeof EXTERNAL_LINKS_DATA | null>(null);
+  const [isPhonesModalOpen, setIsPhonesModalOpen] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -425,6 +447,24 @@ const Sidebar: React.FC<SidebarProps> = ({
           { id: 'pharmacy', label: 'Farmacia', view: 'arsenalFarmacologico', icon: ShoppingBag },
         ],
       },
+      {
+        id: 'externals',
+        label: 'Enlaces externos',
+        icon: ExternalLink,
+        items: [
+          { id: 'ext_cyb', label: 'Laboratorio CYB', isExternalLink: true, externalLinkId: 'cyb', icon: Globe },
+          { id: 'ext_imagensalud', label: 'Imagensalud', isExternalLink: true, externalLinkId: 'imagensalud', icon: Globe },
+          { id: 'ext_hcoquimbo', label: 'Imágenes HSP Coquimbo', isExternalLink: true, externalLinkId: 'hcoquimbo', icon: ExternalLink },
+          { id: 'ext_sartb', label: 'SAR Tierras Blancas', isExternalLink: true, externalLinkId: 'sartb', icon: ExternalLink },
+          { id: 'ext_drive', label: 'Drive ECICEP', isExternalLink: true, externalLinkId: 'drive', icon: HardDrive },
+        ],
+      },
+      {
+        id: 'fonos_cesfam',
+        label: 'Fonos CESFAM',
+        icon: Phone,
+        onAction: () => setIsPhonesModalOpen(true),
+      },
     ];
 
     if (onOpenRem) {
@@ -509,7 +549,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <button
                     key={cat.id}
-                    onClick={() => cat.directView ? onSelectMenuItem(cat.directView) : toggleCategory(cat.id)}
+                    onClick={() => cat.onAction ? cat.onAction() : cat.directView ? onSelectMenuItem(cat.directView) : toggleCategory(cat.id)}
                     className={`w-10 h-10 mx-auto flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                       cat.directView && currentView === cat.directView
                         ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
@@ -522,12 +562,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                 );
               }
 
-              if (cat.directView) {
-                const isSelectedDirect = currentView === cat.directView;
+              if (cat.directView || cat.onAction) {
+                const isSelectedDirect = Boolean(cat.directView && currentView === cat.directView);
                 return (
                   <button
                     key={cat.id}
-                    onClick={() => onSelectMenuItem(cat.directView!)}
+                    onClick={() => cat.onAction ? cat.onAction() : onSelectMenuItem(cat.directView!)}
                     className={`w-full flex items-center justify-between px-2.5 py-2 text-left font-bold text-xs tracking-tight transition-all duration-150 cursor-pointer group rounded-xl ${
                       isSelectedDirect
                         ? 'bg-gradient-to-r from-sky-600 to-sky-700 text-white shadow-sm'
@@ -757,10 +797,16 @@ const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* External Link credentials Modal */}
-        {activeModalData && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[9999] animate-fadeIn font-sans">
-            <div className="bg-white text-slate-800 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-scaleUp">
+        {/* External Link credentials Modal (Portal a document.body para quedar siempre encima de todo, incluido Sudoku) */}
+        {activeModalData && typeof document !== 'undefined' && createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[99999] animate-fadeIn font-sans"
+            onClick={() => setActiveModalLink(null)}
+          >
+            <div
+              className="bg-white text-slate-800 rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-scaleUp"
+              onClick={(e) => e.stopPropagation()}
+            >
 
               {/* Header */}
               <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
@@ -829,7 +875,87 @@ const Sidebar: React.FC<SidebarProps> = ({
               </div>
 
             </div>
-          </div>
+          </div>,
+          document.body
+        )}
+
+        {/* Fonos CESFAM San Juan Modal (Portal a document.body sobre todo, uno debajo del otro) */}
+        {isPhonesModalOpen && typeof document !== 'undefined' && createPortal(
+          <div
+            className="fixed inset-0 bg-black/55 flex items-center justify-center p-4 z-[99999] animate-fadeIn font-sans"
+            onClick={() => setIsPhonesModalOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-[#1A1B26] text-slate-800 dark:text-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-[#2E303E] overflow-hidden animate-scaleUp flex flex-col max-h-[85vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#16161E] border-b border-slate-200 dark:border-[#2E303E] flex justify-between items-center shrink-0">
+                <div className="flex items-center gap-2 text-slate-800 dark:text-white">
+                  <Phone className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <h3 className="font-bold text-sm tracking-wide">Fonos CESFAM San Juan</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPhonesModalOpen(false)}
+                  className="p-1 hover:bg-slate-200 dark:hover:bg-[#252736] rounded-full text-slate-500 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer"
+                  title="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Lista de teléfonos uno debajo del otro */}
+              <div className="overflow-y-auto custom-scrollbar divide-y divide-slate-200/80 dark:divide-[#2E303E]">
+                {CESFAM_PHONES.map((item, idx) => {
+                  const fieldKey = `fono_${idx}`;
+                  return (
+                    <div
+                      key={item.lugar}
+                      className={`px-4 py-2.5 flex items-center justify-between gap-3 ${
+                        idx % 2 === 0
+                          ? 'bg-white dark:bg-[#1A1B26]'
+                          : 'bg-slate-50/90 dark:bg-[#202231]'
+                      }`}
+                    >
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                        {item.lugar}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-900/35 border border-sky-200/80 dark:border-sky-700/60 text-sky-700 dark:text-sky-300 font-mono font-bold text-xs tabular-nums">
+                          {item.fono}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(item.fono, fieldKey)}
+                          className="p-1 text-slate-400 hover:text-sky-600 rounded transition-colors cursor-pointer"
+                          title={`Copiar ${item.fono}`}
+                        >
+                          {copiedField === fieldKey ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Footer */}
+              <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#16161E] border-t border-slate-200 dark:border-[#2E303E] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPhonesModalOpen(false)}
+                  className="w-full py-1.5 px-4 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
         )}
 
         {/* Custom Scrollbar Styles */}
@@ -991,13 +1117,17 @@ const Sidebar: React.FC<SidebarProps> = ({
                   const isOpen = openCategories[cat.id];
                   const CatIcon = cat.icon;
 
-                  if (cat.directView) {
-                    const isSelectedDirect = currentView === cat.directView;
+                  if (cat.directView || cat.onAction) {
+                    const isSelectedDirect = Boolean(cat.directView && currentView === cat.directView);
                     return (
                       <button
                         key={`drawer-cat-${cat.id}`}
                         onClick={() => {
-                          onSelectMenuItem(cat.directView!);
+                          if (cat.onAction) {
+                            cat.onAction();
+                          } else if (cat.directView) {
+                            onSelectMenuItem(cat.directView);
+                          }
                           onCloseMobileDrawer?.();
                         }}
                         className={`w-full flex items-center gap-2.5 px-3 py-2 text-left font-bold text-xs tracking-tight rounded-xl transition-colors cursor-pointer ${

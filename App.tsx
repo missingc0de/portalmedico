@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.5.1';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -2826,6 +2826,22 @@ const App: React.FC = () => {
     switch (currentView) {
       case 'menu':
       case 'dashboard':
+        if (isPhone) {
+          return (
+            <div className="flex flex-col w-full h-full overflow-y-auto">
+              <MainMenuDashboard
+                loggedInUser={loggedInUser}
+                onSelectMenuItem={navigateTo}
+                onCallScheduleData={onCallScheduleData}
+                specialEventsData={specialEventsData}
+                dynamicEvents={dynamicEvents}
+                onOpenRem={() => setIsRemOpen(true)}
+                onOpenProfileModal={() => setIsUserProfileModalOpen(true)}
+                onLogout={handleLogout}
+              />
+            </div>
+          );
+        }
         return (
           <div className="flex flex-col w-full h-full overflow-visible">
             <DashboardView

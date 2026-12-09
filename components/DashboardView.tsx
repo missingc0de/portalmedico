@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User, View, OnCallSchedule, SpecialEventData, SpecialEvent } from '../types';
 import { db } from '../services/firebase';
+import {
+  loadLocalNotes,
+  saveNotesEverywhere,
+  subscribeUserNotesSync,
+} from '../services/notesSyncService';
 import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { LinkedInDefaultAvatar } from './ChatLocal';
 import OnCallCalendar from './OnCallCalendar';
@@ -44,6 +49,7 @@ interface DashboardTask {
   tag?: string;
   completed: boolean;
   dateLabel?: string;
+  updatedAt?: number;
 }
 
 interface OnlineMember {
@@ -755,15 +761,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  // --- Notes / Clinical Tasks (synced with portal_tasks_<user>) ---
-  const [notes, setNotes] = useState<DashboardTask[]>(() => {
-    try {
-      const saved = localStorage.getItem(`portal_tasks_${loggedInUser.username}`);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // --- Notes / Clinical Tasks (sincronizadas localmente en localStorage + nube en Firebase user_notes) ---
+  const [notes, setNotes] = useState<DashboardTask[]>(() => loadLocalNotes(loggedInUser.username));
   const [isAddingNote, setIsAddingNote] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteDesc, setNewNoteDesc] = useState('');
@@ -774,37 +773,54 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [editNotePriority, setEditNotePriority] = useState<'Alta' | 'Media' | 'Baja'>('Media');
 
   useEffect(() => {
-    try {
-      localStorage.setItem(`portal_tasks_${loggedInUser.username}`, JSON.stringify(notes));
-    } catch { }
-  }, [notes, loggedInUser.username]);
+    setNotes(loadLocalNotes(loggedInUser.username));
+    const unsub = subscribeUserNotesSync(loggedInUser.username, (merged) => {
+      setNotes(merged);
+    });
+    return () => unsub();
+  }, [loggedInUser.username]);
 
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newNoteTitle.trim()) return;
-    const todayStr = formatDateDDMMYYYY(new Date());
+    const now = Date.now();
+    const todayStr = formatDateDDMMYYYY(new Date(now));
     const item: DashboardTask = {
-      id: Date.now().toString(),
+      id: now.toString(),
       title: newNoteTitle.trim(),
       description: newNoteDesc.trim(),
       priority: newNotePriority,
       tag: 'Hoy',
       completed: false,
       dateLabel: todayStr,
+      updatedAt: now,
     };
-    setNotes((prev) => [item, ...prev]);
+    setNotes((prev) => {
+      const next = [item, ...prev];
+      saveNotesEverywhere(loggedInUser.username, next);
+      return next;
+    });
     setNewNoteTitle('');
     setNewNoteDesc('');
     setIsAddingNote(false);
   };
 
   const toggleNote = (id: string) => {
-    setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, completed: !n.completed } : n)));
+    const now = Date.now();
+    setNotes((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, completed: !n.completed, updatedAt: now } : n));
+      saveNotesEverywhere(loggedInUser.username, next);
+      return next;
+    });
   };
 
   const deleteNote = (id: string) => {
     if (editingNoteId === id) setEditingNoteId(null);
-    setNotes((prev) => prev.filter((n) => n.id !== id));
+    setNotes((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      saveNotesEverywhere(loggedInUser.username, next, id);
+      return next;
+    });
   };
 
   const startEditNote = (note: DashboardTask) => {
@@ -821,18 +837,22 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const saveEditNote = (e: React.FormEvent, id: string) => {
     e.preventDefault();
     if (!editNoteTitle.trim()) return;
-    setNotes((prev) =>
-      prev.map((n) =>
+    const now = Date.now();
+    setNotes((prev) => {
+      const next = prev.map((n) =>
         n.id === id
           ? {
             ...n,
             title: editNoteTitle.trim(),
             description: editNoteDesc.trim(),
             priority: editNotePriority,
+            updatedAt: now,
           }
           : n
-      )
-    );
+      );
+      saveNotesEverywhere(loggedInUser.username, next);
+      return next;
+    });
     setEditingNoteId(null);
   };
 
