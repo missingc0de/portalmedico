@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.1';
+  const APP_VERSION = '1.5.2';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)

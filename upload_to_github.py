@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.1'
-    version = '1.5.1'
+    tag = 'v1.5.2'
+    version = '1.5.2'
     
     release_id = None
     upload_url_base = None
@@ -52,11 +52,8 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Sincronización Dual de Notas (Local + Firebase):** Las notas ahora se guardan tanto localmente como en Firebase, sincronizándose automáticamente entre distintos computadores/dispositivos y conservando respaldo local.\n"
-                "- **Menú de Fonos CESFAM San Juan:** Nuevo acceso directo debajo de **Enlaces externos** con los 15 anexos ordenados en una ventana flotante sobre todo y botón de copiado rápido.\n"
-                "- **Enlaces Externos Restaurado y Corregido:** Menú de enlaces externos de vuelta debajo de **Herramientas**, con modal siempre encima de todo (sin superposición de sombras del Sudoku).\n"
-                "- **Diseño Móvil Restaurado:** En teléfonos / APK Android, Inicio vuelve a mostrar el diseño móvil original (`MainMenuDashboard`), manteniendo el nuevo dashboard para escritorio.\n"
-                f"- **Instalador WebView2 firmado (v1.5.1) y APK Android {tag}.**"
+                "- **Notificación de Conexión en WebView2 Restaurada:** Se restauró la notificación estilo MSN dentro de la propia aplicación cuando un usuario inicia sesión.\n"
+                f"- **Instalador WebView2 firmado ({tag}).**"
             ),
             'draft': False,
             'prerelease': False,
