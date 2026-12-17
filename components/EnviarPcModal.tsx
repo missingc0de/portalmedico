@@ -388,7 +388,10 @@ export const EnviarPcModal: React.FC<EnviarPcModalProps> = ({
               ref={cameraInputRef}
               accept="image/*"
               capture="environment"
-              onChange={(e) => handleFilesAdded(e.target.files)}
+              onChange={(e) => {
+                handleFilesAdded(e.target.files);
+                e.target.value = '';
+              }}
               className="hidden"
             />
             <input
@@ -396,7 +399,10 @@ export const EnviarPcModal: React.FC<EnviarPcModalProps> = ({
               ref={galleryInputRef}
               accept="image/*"
               multiple
-              onChange={(e) => handleFilesAdded(e.target.files)}
+              onChange={(e) => {
+                handleFilesAdded(e.target.files);
+                e.target.value = '';
+              }}
               className="hidden"
             />
             <input
@@ -404,7 +410,10 @@ export const EnviarPcModal: React.FC<EnviarPcModalProps> = ({
               ref={docInputRef}
               accept="*/*"
               multiple
-              onChange={(e) => handleFilesAdded(e.target.files)}
+              onChange={(e) => {
+                handleFilesAdded(e.target.files);
+                e.target.value = '';
+              }}
               className="hidden"
             />
           </div>

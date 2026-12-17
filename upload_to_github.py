@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.2'
-    version = '1.5.2'
+    tag = 'v1.5.3'
+    version = '1.5.3'
     
     release_id = None
     upload_url_base = None
@@ -52,8 +52,11 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Notificación de Conexión en WebView2 Restaurada:** Se restauró la notificación estilo MSN dentro de la propia aplicación cuando un usuario inicia sesión.\n"
-                f"- **Instalador WebView2 firmado ({tag}).**"
+                "- **Corrección de Envío de Archivos Android → PC:**\n"
+                "  - Se impidió que el propio dispositivo Android consumiera y eliminara en Firestore las transferencias destinadas al PC.\n"
+                "  - Compresión iterativa inteligente para fotos de cámara y fragmentación automática (chunking) para archivos/PDFs grandes (hasta 12 MB) respetando el límite de Firestore.\n"
+                "  - Permisos `CAMERA` y `READ_MEDIA_IMAGES` añadidos en Android, reseteo de inputs tras adjuntar y prevención de sobrescritura de archivos repetidos en `Descargas/Recibidos desde PORTAL MÉDICO`.\n"
+                f"- **Instalador WebView2 firmado ({tag}) y APK Android ({tag}).**"
             ),
             'draft': False,
             'prerelease': False,

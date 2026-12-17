@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.2';
+  const APP_VERSION = '1.5.3';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -972,7 +972,9 @@ const App: React.FC = () => {
   }, [currentView]);
 
   useEffect(() => {
-    if (!loggedInUser?.username) return;
+    // SOLO recibir y consumir transferencias en PC/escritorio; NUNCA en teléfono/Android
+    // (evita que el propio teléfono consuma y borre en Firestore el archivo que acaba de enviar al PC)
+    if (!loggedInUser?.username || isPhoneDevice()) return;
     const unsub = listenAndConsumePcTransfers(loggedInUser.username, (transfer) => {
       const senderName = transfer.senderFullName || transfer.senderUsername || 'Remitente';
       const bodyText = transfer.text 

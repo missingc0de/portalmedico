@@ -12,7 +12,7 @@ from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.5.2"
+APP_VERSION = "1.5.3"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():
@@ -959,8 +959,13 @@ class Api:
             target_dir = os.path.join(downloads_dir, "Recibidos desde PORTAL MÉDICO")
             if not os.path.exists(target_dir):
                 os.makedirs(target_dir, exist_ok=True)
-            safe_name = "".join(c for c in filename if c not in '<>:"/\\|?*')
+            safe_name = "".join(c for c in (filename or "archivo") if c not in '<>:"/\\|?*').strip() or "archivo"
+            base, ext = os.path.splitext(safe_name)
             full_path = os.path.join(target_dir, safe_name)
+            counter = 1
+            while os.path.exists(full_path):
+                full_path = os.path.join(target_dir, f"{base}_{counter}{ext}")
+                counter += 1
             if is_text and text_content:
                 with open(full_path, "w", encoding="utf-8") as f:
                     f.write(text_content)

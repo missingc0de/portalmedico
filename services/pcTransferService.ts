@@ -1,5 +1,6 @@
 // services/pcTransferService.ts
 import { db } from './firebase';
+import { isPhoneDevice } from './notificationService';
 import { 
   collection, 
   addDoc, 
@@ -183,50 +184,70 @@ export async function markLocalTransferAsRead(id: string, username: string): Pro
 // ==========================================
 // 2. Client-side File Processing & Compression
 // ==========================================
-export async function fileToDataUrl(file: File): Promise<string> {
+const MAX_SINGLE_DOC_DATA_CHARS = 680_000; // Margen seguro bajo el límite de 1 MiB de Firestore
+const CHUNK_CHAR_SIZE = 580_000;
+const MAX_TOTAL_FILE_BYTES = 12 * 1024 * 1024; // 12 MB máx por archivo
+
+function readFileAsDataUrlRaw(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    // If it's an image and larger than 1.2MB, optimize client-side for rapid transfer
-    if (file.type.startsWith('image/') && file.size > 1.2 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 1600;
-          let width = img.width;
-          let height = img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.82);
-            resolve(compressed);
-          } else {
-            resolve(e.target?.result as string);
-          }
-        };
-        img.onerror = () => resolve(e.target?.result as string);
-        img.src = e.target?.result as string;
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    }
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string) || '');
+    reader.onerror = () => reject(reader.error || new Error('No se pudo leer el archivo'));
+    reader.readAsDataURL(file);
   });
+}
+
+function compressImageIteratively(rawDataUrl: string, maxChars: number): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const presets: Array<{ maxDim: number; quality: number }> = [
+        { maxDim: 1600, quality: 0.80 },
+        { maxDim: 1280, quality: 0.70 },
+        { maxDim: 1024, quality: 0.58 },
+        { maxDim: 800, quality: 0.48 },
+        { maxDim: 640, quality: 0.42 },
+      ];
+
+      let best = rawDataUrl;
+      for (const { maxDim, quality } of presets) {
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) break;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const candidate = canvas.toDataURL('image/jpeg', quality);
+        best = candidate;
+        if (candidate.length <= maxChars) {
+          resolve(candidate);
+          return;
+        }
+      }
+      resolve(best);
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
+export async function fileToDataUrl(file: File): Promise<string> {
+  const raw = await readFileAsDataUrlRaw(file);
+  if (file.type.startsWith('image/') && raw.length > MAX_SINGLE_DOC_DATA_CHARS) {
+    return compressImageIteratively(raw, MAX_SINGLE_DOC_DATA_CHARS);
+  }
+  return raw;
 }
 
 // ==========================================
@@ -243,6 +264,12 @@ export async function sendToPcCloud(
     throw new Error('Debe adjuntar al menos un archivo, foto o texto para enviar.');
   }
 
+  for (const f of files) {
+    if (!f.type.startsWith('image/') && f.size > MAX_TOTAL_FILE_BYTES) {
+      throw new Error(`El archivo "${f.name}" supera el límite máximo de 12 MB.`);
+    }
+  }
+
   const recipient = (targetUsername && targetUsername.trim()) ? targetUsername.trim() : sender.username;
 
   onProgress?.('Preparando archivos...');
@@ -255,7 +282,7 @@ export async function sendToPcCloud(
     const dataUrl = await fileToDataUrl(file);
     processedFiles.push({
       id: `${Date.now()}_${Math.random().toString(36).substring(2, 9)}_${i}`,
-      name: file.name,
+      name: file.name || `archivo_${i + 1}`,
       type: file.type || 'application/octet-stream',
       size: file.size,
       data: dataUrl
@@ -264,31 +291,68 @@ export async function sendToPcCloud(
 
   onProgress?.('Subiendo a la nube...');
 
-  // If there are multiple files or large data, send each file in its own document
-  // so each document stays well below Firestore's 1 MB limit
-  if (processedFiles.length > 1) {
-    for (let i = 0; i < processedFiles.length; i++) {
-      onProgress?.(`Enviando archivo ${i + 1} de ${processedFiles.length}...`);
-      await addDoc(collection(db, 'pc_transfers'), {
-        targetUsername: recipient,
-        senderUsername: sender.username,
-        senderFullName: sender.fullName,
-        text: i === 0 ? text.trim() : '', // attach text to first doc
-        files: [processedFiles[i]],
-        timestamp: Date.now() + i, // slight timestamp stagger for ordering
-        status: 'pending'
-      });
-    }
-  } else {
+  const baseTimestamp = Date.now();
+
+  if (processedFiles.length === 0) {
+    // Solo texto
     await addDoc(collection(db, 'pc_transfers'), {
       targetUsername: recipient,
       senderUsername: sender.username,
       senderFullName: sender.fullName,
       text: text.trim(),
-      files: processedFiles,
-      timestamp: Date.now(),
+      files: [],
+      timestamp: baseTimestamp,
       status: 'pending'
     });
+  } else {
+    // Enviar cada archivo por separado; si excede MAX_SINGLE_DOC_DATA_CHARS, dividirlo automáticamente en fragmentos
+    for (let i = 0; i < processedFiles.length; i++) {
+      const pf = processedFiles[i];
+      const attachedText = i === 0 ? text.trim() : '';
+
+      if (pf.data.length <= MAX_SINGLE_DOC_DATA_CHARS) {
+        onProgress?.(
+          processedFiles.length > 1
+            ? `Enviando archivo ${i + 1} de ${processedFiles.length}...`
+            : 'Enviando archivo al PC...'
+        );
+        await addDoc(collection(db, 'pc_transfers'), {
+          targetUsername: recipient,
+          senderUsername: sender.username,
+          senderFullName: sender.fullName,
+          text: attachedText,
+          files: [pf],
+          timestamp: baseTimestamp + i,
+          status: 'pending'
+        });
+      } else {
+        const totalChunks = Math.ceil(pf.data.length / CHUNK_CHAR_SIZE);
+        const chunkGroupId = `${baseTimestamp}_${i}_${Math.random().toString(36).slice(2, 8)}`;
+        for (let c = 0; c < totalChunks; c++) {
+          onProgress?.(`Enviando ${pf.name} (parte ${c + 1}/${totalChunks})...`);
+          const chunkData = pf.data.slice(c * CHUNK_CHAR_SIZE, (c + 1) * CHUNK_CHAR_SIZE);
+          await addDoc(collection(db, 'pc_transfers'), {
+            targetUsername: recipient,
+            senderUsername: sender.username,
+            senderFullName: sender.fullName,
+            text: c === 0 ? attachedText : '',
+            isChunked: true,
+            chunkGroupId,
+            chunkIndex: c,
+            totalChunks,
+            fileMeta: {
+              id: pf.id,
+              name: pf.name,
+              type: pf.type,
+              size: pf.size,
+            },
+            chunkData,
+            timestamp: baseTimestamp + i,
+            status: 'pending'
+          });
+        }
+      }
+    }
   }
 
   onProgress?.('¡Enviado con éxito!');
@@ -509,6 +573,20 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 // ==========================================
 // 5. Cloud Listener & Auto-Consumer (on PC)
 // ==========================================
+const processingTransferIds = new Set<string>();
+
+interface PendingChunkGroup {
+  totalChunks: number;
+  chunks: Map<number, string>;
+  docIds: string[];
+  senderUsername: string;
+  senderFullName: string;
+  targetUsername: string;
+  text: string;
+  timestamp: number;
+  fileMeta: { id: string; name: string; type: string; size: number };
+}
+
 /**
  * Listens to pending transfers in Firestore for this username,
  * automatically downloads them to "Descargas/Recibidos desde PORTAL MÉDICO",
@@ -519,54 +597,123 @@ export function listenAndConsumePcTransfers(
   username: string,
   onReceived?: (transfer: PcTransferItem) => void
 ): () => void {
-  if (!username) return () => {};
+  // NUNCA consumir transferencias desde un dispositivo móvil/Android
+  if (!username || isPhoneDevice()) return () => {};
 
   const colRef = collection(db, 'pc_transfers');
-  const q = query(colRef, where('targetUsername', '==', username));
+  const q = query(colRef, where('targetUsername', '==', username.trim()));
+  const pendingChunkGroups = new Map<string, PendingChunkGroup>();
+
+  const deliverAndCleanup = async (item: PcTransferItem, docIdsToDelete: string[]) => {
+    // 1. Perform automatic download to "Descargas/Recibidos desde PORTAL MÉDICO"
+    try {
+      await autoDownloadPcTransfer(item);
+      item.autoDownloaded = true;
+      item.downloadedAt = Date.now();
+    } catch (downloadErr) {
+      console.error('Error during auto-download of transfer:', downloadErr);
+    }
+
+    // 2. Save to local PC storage (IndexedDB)
+    await saveTransferToLocalDb(item);
+
+    // 3. Notify callback and dispatch window event
+    if (onReceived) {
+      onReceived(item);
+    }
+    window.dispatchEvent(new CustomEvent('pc-transfer-received', { detail: item }));
+
+    // 4. Immediately delete from cloud to free cloud storage
+    for (const dId of docIdsToDelete) {
+      try {
+        await deleteDoc(doc(db, 'pc_transfers', dId));
+      } catch (err) {
+        console.warn('Error deleting transfer from cloud:', err);
+      } finally {
+        setTimeout(() => processingTransferIds.delete(dId), 15000);
+      }
+    }
+  };
 
   const unsubscribe = onSnapshot(q, async (snapshot) => {
     for (const change of snapshot.docChanges()) {
-      if (change.type === 'added') {
-        const docSnap = change.doc;
-        const data = docSnap.data();
+      if (change.type !== 'added') continue;
+      const docSnap = change.doc;
+      if (processingTransferIds.has(docSnap.id)) continue;
+      processingTransferIds.add(docSnap.id);
 
-        const item: PcTransferItem = {
-          id: docSnap.id,
-          senderUsername: data.senderUsername || username,
-          senderFullName: data.senderFullName || 'Teléfono Móvil',
-          targetUsername: data.targetUsername || username,
-          text: data.text || '',
-          files: data.files || [],
-          timestamp: data.timestamp || Date.now(),
-          read: false,
-          autoDownloaded: false
-        };
+      const data = docSnap.data();
 
-        // 1. Perform automatic download to "Descargas/Recibidos desde PORTAL MÉDICO"
-        try {
-          await autoDownloadPcTransfer(item);
-          item.autoDownloaded = true;
-          item.downloadedAt = Date.now();
-        } catch (downloadErr) {
-          console.error('Error during auto-download of transfer:', downloadErr);
+      // Manejo de archivos grandes fragmentados (chunked)
+      if (data.isChunked && data.chunkGroupId && typeof data.chunkIndex === 'number' && typeof data.totalChunks === 'number') {
+        const groupId = String(data.chunkGroupId);
+        let group = pendingChunkGroups.get(groupId);
+        if (!group) {
+          group = {
+            totalChunks: data.totalChunks,
+            chunks: new Map<number, string>(),
+            docIds: [],
+            senderUsername: data.senderUsername || username,
+            senderFullName: data.senderFullName || 'Teléfono Móvil',
+            targetUsername: data.targetUsername || username,
+            text: data.text || '',
+            timestamp: data.timestamp || Date.now(),
+            fileMeta: data.fileMeta || {
+              id: groupId,
+              name: 'archivo_recibido',
+              type: 'application/octet-stream',
+              size: 0,
+            },
+          };
+          pendingChunkGroups.set(groupId, group);
         }
+        if (data.text && !group.text) group.text = data.text;
+        group.chunks.set(data.chunkIndex, data.chunkData || '');
+        if (!group.docIds.includes(docSnap.id)) group.docIds.push(docSnap.id);
 
-        // 2. Save to local PC storage (IndexedDB)
-        await saveTransferToLocalDb(item);
-
-        // 3. Notify callback and dispatch window event
-        if (onReceived) {
-          onReceived(item);
+        if (group.chunks.size >= group.totalChunks) {
+          pendingChunkGroups.delete(groupId);
+          const orderedParts: string[] = [];
+          for (let idx = 0; idx < group.totalChunks; idx++) {
+            orderedParts.push(group.chunks.get(idx) || '');
+          }
+          const fullDataUrl = orderedParts.join('');
+          const item: PcTransferItem = {
+            id: groupId,
+            senderUsername: group.senderUsername,
+            senderFullName: group.senderFullName,
+            targetUsername: group.targetUsername,
+            text: group.text,
+            files: [{
+              id: group.fileMeta.id,
+              name: group.fileMeta.name,
+              type: group.fileMeta.type,
+              size: group.fileMeta.size,
+              data: fullDataUrl,
+            }],
+            timestamp: group.timestamp,
+            read: false,
+            autoDownloaded: false,
+          };
+          await deliverAndCleanup(item, group.docIds);
         }
-        window.dispatchEvent(new CustomEvent('pc-transfer-received', { detail: item }));
-
-        // 4. Immediately delete from cloud to free cloud storage
-        try {
-          await deleteDoc(doc(db, 'pc_transfers', docSnap.id));
-        } catch (err) {
-          console.warn('Error deleting transfer from cloud:', err);
-        }
+        continue;
       }
+
+      // Transferencia estándar en un solo documento
+      const item: PcTransferItem = {
+        id: docSnap.id,
+        senderUsername: data.senderUsername || username,
+        senderFullName: data.senderFullName || 'Teléfono Móvil',
+        targetUsername: data.targetUsername || username,
+        text: data.text || '',
+        files: data.files || [],
+        timestamp: data.timestamp || Date.now(),
+        read: false,
+        autoDownloaded: false
+      };
+
+      await deliverAndCleanup(item, [docSnap.id]);
     }
   }, (error) => {
     console.error('Error in pc_transfers snapshot listener:', error);
