@@ -1,0 +1,35 @@
+====================================================================
+  PORTAL MÉDICO v1.5.2 — Edición Ligera para Linux antiX-26.1 x64
+  Optimizada para equipos con 1 GB de RAM
+====================================================================
+
+¿POR QUÉ ESTA EDICIÓN ES ESPECIAL PARA 1 GB DE RAM?
+- No usa Electron ni Chromium (que consumen 350–500 MB de RAM).
+- Usa motor nativo GTK3 + WebKit2GTK en modo de bajo consumo:
+  * CacheModel.DOCUMENT_VIEWER (caché mínima en RAM)
+  * Proceso único compartido (SHARED_SECONDARY_PROCESS)
+  * Sin composición GPU/DMA-BUF (evita congelamientos en tarjetas
+    de video antiguas y reduce drásticamente el consumo de memoria)
+  * Persistencia local de sesión, notas y descargas en ~/Descargas
+
+CÓMO INSTALAR EN antiX-26.1_x64-full (3 PASOS):
+
+1. Copia el archivo "PortalMedico_Linux_antiX_v1.5.2.tar.gz" a tu PC
+   con antiX (por ejemplo, con un pendrive USB).
+
+2. Abre una terminal en la carpeta donde copiaste el archivo y ejecuta:
+
+   tar -xzf PortalMedico_Linux_antiX_v1.5.2.tar.gz
+   cd PortalMedico_Linux_antiX_v1.5.2
+   ./install.sh
+
+3. ¡Listo! Ábrelo desde:
+   - El ícono "PORTAL MÉDICO" en tu Escritorio o Menú de Aplicaciones
+   - O desde terminal: ~/.local/bin/portal-medico
+
+ATAJOS ÚTILES:
+- F11      : Pantalla completa
+- Ctrl + R : Recargar aplicación
+
+DESINSTALAR:
+- Ejecuta: ~/.local/share/portal-medico-app/uninstall.sh
