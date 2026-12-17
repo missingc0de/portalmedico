@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, memoryLocalCache } from "firebase/firestore";
+import { Capacitor } from "@capacitor/core";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCJl8t0n7j0OpaNy3S0cIKy5sOS6c0H924",
@@ -12,7 +13,11 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
+const isNativeAndroid = Capacitor.isNativePlatform();
+
 export const db = initializeFirestore(app, {
   localCache: memoryLocalCache(),
-  experimentalAutoDetectLongPolling: true,
+  ...(isNativeAndroid
+    ? { experimentalForceLongPolling: true }
+    : { experimentalAutoDetectLongPolling: true }),
 });

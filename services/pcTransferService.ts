@@ -182,11 +182,82 @@ export async function markLocalTransferAsRead(id: string, username: string): Pro
 }
 
 // ==========================================
-// 2. Client-side File Processing & Compression
+// 2. Client-side File Processing & Direct Firestore REST Upload
 // ==========================================
-const MAX_SINGLE_DOC_DATA_CHARS = 680_000; // Margen seguro bajo el límite de 1 MiB de Firestore
-const CHUNK_CHAR_SIZE = 580_000;
-const MAX_TOTAL_FILE_BYTES = 12 * 1024 * 1024; // 12 MB máx por archivo
+const FIRESTORE_REST_TRANSFERS_URL =
+  'https://firestore.googleapis.com/v1/projects/chat-portalmedico/databases/(default)/documents/pc_transfers';
+const MAX_SINGLE_DOC_DATA_CHARS = 580_000; // Margen seguro bajo el límite de 1 MiB por documento de Firestore
+const CHUNK_CHAR_SIZE = 500_000; // Tamaño por fragmento (sin límite máximo de tamaño total de archivo)
+
+function toFirestoreRestValue(val: any): any {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  if (Array.isArray(val)) {
+    return val.length > 0 ? { arrayValue: { values: val.map(toFirestoreRestValue) } } : { arrayValue: {} };
+  }
+  if (typeof val === 'object') {
+    const fields: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) fields[k] = toFirestoreRestValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+/**
+ * Envía un documento directamente vía HTTPS POST a la API REST de Firestore.
+ * Evita que en Android WebView (tras volver de Cámara/Galería/Archivos) el envío quede
+ * pegado indefinidamente en el socket WebChannel de Firestore JS SDK.
+ */
+async function postPcTransferDoc(docData: Record<string, any>): Promise<string> {
+  const fields: Record<string, any> = {};
+  for (const [k, v] of Object.entries(docData)) {
+    if (v !== undefined) fields[k] = toFirestoreRestValue(v);
+  }
+  const payload = JSON.stringify({ fields });
+
+  const maxAttempts = 3;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    try {
+      const resp = await fetch(FIRESTORE_REST_TRANSFERS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 160)}`);
+      }
+      const json = await resp.json();
+      const docName: string = json?.name || '';
+      return docName.split('/').pop() || `${Date.now()}`;
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      lastError = err;
+      console.warn(`Intento ${attempt}/${maxAttempts} fallido al subir transferencia:`, err);
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+      }
+    }
+  }
+
+  throw new Error(
+    lastError?.name === 'AbortError'
+      ? 'Tiempo de espera agotado al subir el archivo. Verifica tu conexión a internet.'
+      : `No se pudo enviar el archivo (${lastError?.message || 'error de red'}).`
+  );
+}
 
 function readFileAsDataUrlRaw(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -197,16 +268,14 @@ function readFileAsDataUrlRaw(file: File): Promise<string> {
   });
 }
 
-function compressImageIteratively(rawDataUrl: string, maxChars: number): Promise<string> {
+function compressImageGently(rawDataUrl: string, maxChars: number): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       const presets: Array<{ maxDim: number; quality: number }> = [
-        { maxDim: 1600, quality: 0.80 },
+        { maxDim: 1920, quality: 0.85 },
+        { maxDim: 1600, quality: 0.78 },
         { maxDim: 1280, quality: 0.70 },
-        { maxDim: 1024, quality: 0.58 },
-        { maxDim: 800, quality: 0.48 },
-        { maxDim: 640, quality: 0.42 },
       ];
 
       let best = rawDataUrl;
@@ -245,13 +314,13 @@ function compressImageIteratively(rawDataUrl: string, maxChars: number): Promise
 export async function fileToDataUrl(file: File): Promise<string> {
   const raw = await readFileAsDataUrlRaw(file);
   if (file.type.startsWith('image/') && raw.length > MAX_SINGLE_DOC_DATA_CHARS) {
-    return compressImageIteratively(raw, MAX_SINGLE_DOC_DATA_CHARS);
+    return compressImageGently(raw, MAX_SINGLE_DOC_DATA_CHARS);
   }
   return raw;
 }
 
 // ==========================================
-// 3. Send to Cloud (from Phone App)
+// 3. Send to Cloud (from Phone App) — Sin límite de tamaño
 // ==========================================
 export async function sendToPcCloud(
   sender: { username: string; fullName: string },
@@ -262,12 +331,6 @@ export async function sendToPcCloud(
 ): Promise<void> {
   if (!text.trim() && files.length === 0) {
     throw new Error('Debe adjuntar al menos un archivo, foto o texto para enviar.');
-  }
-
-  for (const f of files) {
-    if (!f.type.startsWith('image/') && f.size > MAX_TOTAL_FILE_BYTES) {
-      throw new Error(`El archivo "${f.name}" supera el límite máximo de 12 MB.`);
-    }
   }
 
   const recipient = (targetUsername && targetUsername.trim()) ? targetUsername.trim() : sender.username;
@@ -295,7 +358,7 @@ export async function sendToPcCloud(
 
   if (processedFiles.length === 0) {
     // Solo texto
-    await addDoc(collection(db, 'pc_transfers'), {
+    await postPcTransferDoc({
       targetUsername: recipient,
       senderUsername: sender.username,
       senderFullName: sender.fullName,
@@ -305,7 +368,7 @@ export async function sendToPcCloud(
       status: 'pending'
     });
   } else {
-    // Enviar cada archivo por separado; si excede MAX_SINGLE_DOC_DATA_CHARS, dividirlo automáticamente en fragmentos
+    // Enviar cada archivo por separado vía HTTPS REST; si supera MAX_SINGLE_DOC_DATA_CHARS, fragmentarlo automáticamente sin límite de tamaño
     for (let i = 0; i < processedFiles.length; i++) {
       const pf = processedFiles[i];
       const attachedText = i === 0 ? text.trim() : '';
@@ -316,7 +379,7 @@ export async function sendToPcCloud(
             ? `Enviando archivo ${i + 1} de ${processedFiles.length}...`
             : 'Enviando archivo al PC...'
         );
-        await addDoc(collection(db, 'pc_transfers'), {
+        await postPcTransferDoc({
           targetUsername: recipient,
           senderUsername: sender.username,
           senderFullName: sender.fullName,
@@ -331,7 +394,7 @@ export async function sendToPcCloud(
         for (let c = 0; c < totalChunks; c++) {
           onProgress?.(`Enviando ${pf.name} (parte ${c + 1}/${totalChunks})...`);
           const chunkData = pf.data.slice(c * CHUNK_CHAR_SIZE, (c + 1) * CHUNK_CHAR_SIZE);
-          await addDoc(collection(db, 'pc_transfers'), {
+          await postPcTransferDoc({
             targetUsername: recipient,
             senderUsername: sender.username,
             senderFullName: sender.fullName,
@@ -635,89 +698,107 @@ export function listenAndConsumePcTransfers(
     }
   };
 
+  const processDocSnap = async (docSnap: { id: string; data: () => any }) => {
+    if (processingTransferIds.has(docSnap.id)) return;
+    processingTransferIds.add(docSnap.id);
+
+    const data = docSnap.data();
+
+    // Manejo de archivos grandes fragmentados (chunked)
+    if (data.isChunked && data.chunkGroupId && typeof data.chunkIndex === 'number' && typeof data.totalChunks === 'number') {
+      const groupId = String(data.chunkGroupId);
+      let group = pendingChunkGroups.get(groupId);
+      if (!group) {
+        group = {
+          totalChunks: data.totalChunks,
+          chunks: new Map<number, string>(),
+          docIds: [],
+          senderUsername: data.senderUsername || username,
+          senderFullName: data.senderFullName || 'Teléfono Móvil',
+          targetUsername: data.targetUsername || username,
+          text: data.text || '',
+          timestamp: data.timestamp || Date.now(),
+          fileMeta: data.fileMeta || {
+            id: groupId,
+            name: 'archivo_recibido',
+            type: 'application/octet-stream',
+            size: 0,
+          },
+        };
+        pendingChunkGroups.set(groupId, group);
+      }
+      if (data.text && !group.text) group.text = data.text;
+      group.chunks.set(data.chunkIndex, data.chunkData || '');
+      if (!group.docIds.includes(docSnap.id)) group.docIds.push(docSnap.id);
+
+      if (group.chunks.size >= group.totalChunks) {
+        pendingChunkGroups.delete(groupId);
+        const orderedParts: string[] = [];
+        for (let idx = 0; idx < group.totalChunks; idx++) {
+          orderedParts.push(group.chunks.get(idx) || '');
+        }
+        const fullDataUrl = orderedParts.join('');
+        const item: PcTransferItem = {
+          id: groupId,
+          senderUsername: group.senderUsername,
+          senderFullName: group.senderFullName,
+          targetUsername: group.targetUsername,
+          text: group.text,
+          files: [{
+            id: group.fileMeta.id,
+            name: group.fileMeta.name,
+            type: group.fileMeta.type,
+            size: group.fileMeta.size,
+            data: fullDataUrl,
+          }],
+          timestamp: group.timestamp,
+          read: false,
+          autoDownloaded: false,
+        };
+        await deliverAndCleanup(item, group.docIds);
+      }
+      return;
+    }
+
+    // Transferencia estándar en un solo documento
+    const item: PcTransferItem = {
+      id: docSnap.id,
+      senderUsername: data.senderUsername || username,
+      senderFullName: data.senderFullName || 'Teléfono Móvil',
+      targetUsername: data.targetUsername || username,
+      text: data.text || '',
+      files: data.files || [],
+      timestamp: data.timestamp || Date.now(),
+      read: false,
+      autoDownloaded: false
+    };
+
+    await deliverAndCleanup(item, [docSnap.id]);
+  };
+
   const unsubscribe = onSnapshot(q, async (snapshot) => {
     for (const change of snapshot.docChanges()) {
       if (change.type !== 'added') continue;
-      const docSnap = change.doc;
-      if (processingTransferIds.has(docSnap.id)) continue;
-      processingTransferIds.add(docSnap.id);
-
-      const data = docSnap.data();
-
-      // Manejo de archivos grandes fragmentados (chunked)
-      if (data.isChunked && data.chunkGroupId && typeof data.chunkIndex === 'number' && typeof data.totalChunks === 'number') {
-        const groupId = String(data.chunkGroupId);
-        let group = pendingChunkGroups.get(groupId);
-        if (!group) {
-          group = {
-            totalChunks: data.totalChunks,
-            chunks: new Map<number, string>(),
-            docIds: [],
-            senderUsername: data.senderUsername || username,
-            senderFullName: data.senderFullName || 'Teléfono Móvil',
-            targetUsername: data.targetUsername || username,
-            text: data.text || '',
-            timestamp: data.timestamp || Date.now(),
-            fileMeta: data.fileMeta || {
-              id: groupId,
-              name: 'archivo_recibido',
-              type: 'application/octet-stream',
-              size: 0,
-            },
-          };
-          pendingChunkGroups.set(groupId, group);
-        }
-        if (data.text && !group.text) group.text = data.text;
-        group.chunks.set(data.chunkIndex, data.chunkData || '');
-        if (!group.docIds.includes(docSnap.id)) group.docIds.push(docSnap.id);
-
-        if (group.chunks.size >= group.totalChunks) {
-          pendingChunkGroups.delete(groupId);
-          const orderedParts: string[] = [];
-          for (let idx = 0; idx < group.totalChunks; idx++) {
-            orderedParts.push(group.chunks.get(idx) || '');
-          }
-          const fullDataUrl = orderedParts.join('');
-          const item: PcTransferItem = {
-            id: groupId,
-            senderUsername: group.senderUsername,
-            senderFullName: group.senderFullName,
-            targetUsername: group.targetUsername,
-            text: group.text,
-            files: [{
-              id: group.fileMeta.id,
-              name: group.fileMeta.name,
-              type: group.fileMeta.type,
-              size: group.fileMeta.size,
-              data: fullDataUrl,
-            }],
-            timestamp: group.timestamp,
-            read: false,
-            autoDownloaded: false,
-          };
-          await deliverAndCleanup(item, group.docIds);
-        }
-        continue;
-      }
-
-      // Transferencia estándar en un solo documento
-      const item: PcTransferItem = {
-        id: docSnap.id,
-        senderUsername: data.senderUsername || username,
-        senderFullName: data.senderFullName || 'Teléfono Móvil',
-        targetUsername: data.targetUsername || username,
-        text: data.text || '',
-        files: data.files || [],
-        timestamp: data.timestamp || Date.now(),
-        read: false,
-        autoDownloaded: false
-      };
-
-      await deliverAndCleanup(item, [docSnap.id]);
+      await processDocSnap(change.doc);
     }
   }, (error) => {
     console.error('Error in pc_transfers snapshot listener:', error);
   });
 
-  return unsubscribe;
+  // Respaldo periódico cada 6s por si el canal en tiempo real del PC se durmió
+  const pollInterval = setInterval(async () => {
+    try {
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        await processDocSnap(d);
+      }
+    } catch {
+      // Silencioso si no hay conexión momentánea
+    }
+  }, 6000);
+
+  return () => {
+    unsubscribe();
+    clearInterval(pollInterval);
+  };
 }
