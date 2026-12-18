@@ -749,7 +749,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.3';
+  const APP_VERSION = '1.5.4';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -3950,7 +3950,7 @@ const App: React.FC = () => {
               <div className="flex items-center justify-between bg-slate-800/80 p-3.5 rounded-xl border border-slate-700">
                 <div>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Versión Instalada</p>
-                  <p className="text-base font-mono font-bold text-sky-400">v{APP_VERSION}</p>
+                  <p className="text-base font-mono font-bold text-sky-400">v{updateInfo?.currentVersion || APP_VERSION}</p>
                 </div>
                 {updateInfo?.latestVersion && (
                   <div className="text-right">
@@ -3995,7 +3995,7 @@ const App: React.FC = () => {
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                   </div>
                   <p className="font-bold text-slate-100 text-sm">Tu aplicación está actualizada</p>
-                  <p className="text-xs text-slate-400">Tienes instalada la versión oficial más reciente (v{APP_VERSION}).</p>
+                  <p className="text-xs text-slate-400">Tienes instalada la versión oficial más reciente (v{updateInfo?.currentVersion || APP_VERSION}).</p>
                 </div>
               )}
             </div>
