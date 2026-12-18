@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.3'
-    version = '1.5.3'
+    tag = 'v1.5.4'
+    version = '1.5.4'
     
     release_id = None
     upload_url_base = None
@@ -52,11 +52,12 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Corrección de Envío de Archivos Android → PC:**\n"
-                "  - Se impidió que el propio dispositivo Android consumiera y eliminara en Firestore las transferencias destinadas al PC.\n"
-                "  - Compresión iterativa inteligente para fotos de cámara y fragmentación automática (chunking) para archivos/PDFs grandes (hasta 12 MB) respetando el límite de Firestore.\n"
-                "  - Permisos `CAMERA` y `READ_MEDIA_IMAGES` añadidos en Android, reseteo de inputs tras adjuntar y prevención de sobrescritura de archivos repetidos en `Descargas/Recibidos desde PORTAL MÉDICO`.\n"
-                f"- **Instalador WebView2 firmado ({tag}) y APK Android ({tag}).**"
+                "- **Otoscopio Clínico HD (NE3):**\n"
+                "  - Corrección de conexión Wi-Fi: ahora funciona tanto conectado solo a la red del otoscopio (sin internet) como con cable Ethernet + Wi-Fi simultáneos, con detección y re-enlace automático.\n"
+                "  - Nuevas herramientas clínicas: etiqueta `OD / OI` + comparativa bilateral lado a lado, congelar fotograma (*Freeze*), anotaciones (zona, flecha, círculo, etiquetas seleccionables y borrables con `Supr`), cuadrantes timpánicos (`AS/AI/PS/PI`), auto-nivelación con giroscopio NE3, filtros clínicos (brillo, contraste, saturación y realce vascular), grabación de clip corto `.webm` con revisor cuadro por cuadro, zoom con pan + lupa 2.5x y generador rápido de descripción otoscópica.\n"
+                "- **Control Niño Sano 6 Años:** campos reorganizados verticalmente, Edad/Sexo y Antecedentes Generales smart con íconos y casillas *Niega* estilo Ingreso ECICEP, Encuesta Alimentaria smart, Sueño unificado y Examen Físico en formato Ingreso ECICEP.\n"
+                "- **Otras mejoras:** ranking mensual/histórico en Sudoku, nueva encuesta alimentaria en Preingreso/Ingreso ECICEP y selector desplegable unificado para Certificado Médico, Laboratorio, Imágenes y Receta Médica.\n"
+                f"- **Instalador WebView2 firmado ({tag}).**"
             ),
             'draft': False,
             'prerelease': False,
@@ -87,7 +88,6 @@ def main():
 
     assets = [
         (f'dist-installer/PortalMedico_Setup_{tag}.exe', f'PortalMedico_Setup_{tag}.exe'),
-        (f'output-apk/PortalMedico_{tag}.apk', f'PortalMedico_{tag}.apk')
     ]
 
     try:

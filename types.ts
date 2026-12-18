@@ -788,6 +788,7 @@ export interface FichaControlNinoSanoGenericFormData {
 export interface FichaControlNinoSano6AnosFormData {
   // Encabezado
   edad: string;
+  sexo?: string;
   acompanante: string;
   parentesco: string;
   establecimientoEducacionalCurso: string;
@@ -825,6 +826,7 @@ export interface FichaControlNinoSano6AnosFormData {
   socioemocionalSospechaMaltrato: string;
 
   // Alimentación
+  encuestaAlimentaria?: string;
   alimentacionComidasDiarias: string;
   alimentacionDesayuno: string;
   alimentacionFrutasVerduras: string;
@@ -842,6 +844,7 @@ export interface FichaControlNinoSano6AnosFormData {
   actividadFisicaPantallasComidas: string;
 
   // Sueño
+  sueno?: string;
   suenoHoras: string;
   suenoHorarioHabitual: string;
   suenoReparador: string;
@@ -889,7 +892,8 @@ export interface FichaControlNinoSano6AnosFormData {
   efFr: string;
 
   // Examen General
-  efGeneral: string;
+  efGeneralSegmentario?: string;
+  efGeneral?: string;
   efAnimoEnergia: string;
   efInteraccionContactoVisual: string;
 

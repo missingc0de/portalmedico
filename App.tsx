@@ -3422,10 +3422,10 @@ const App: React.FC = () => {
 
             {isAuthenticated && loggedInUser && (
               <>
-              {/* Certificado Médico */}
+              {/* Certificado Médico / Documentos (Certificado, Laboratorio, Imágenes, Receta) */}
               <button
                 onClick={() => toggleWindow('certificado')}
-                title="Certificado Médico"
+                title="Certificado Médico / Documentos"
                 className="relative w-10 h-10 rounded-full text-white hover:text-white/85 hover:bg-white/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
               >
                 <svg className="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -3433,44 +3433,6 @@ const App: React.FC = () => {
                   <polyline points="14 2 14 8 20 8" />
                   <line x1="16" y1="13" x2="8" y2="13" />
                   <line x1="16" y1="17" x2="8" y2="17" />
-                </svg>
-              </button>
-
-              {/* Orden de Laboratorio */}
-              <button
-                onClick={() => toggleWindow('lab')}
-                title="Solicitud de Exámenes de Laboratorio"
-                className="relative w-10 h-10 rounded-full text-white hover:text-white/85 hover:bg-white/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
-              >
-                <svg className="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55A1 1 0 0 0 5.611 22h12.778a1 1 0 0 0 .891-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2" />
-                  <line x1="8.5" y1="2" x2="15.5" y2="2" />
-                  <path d="M8.5 14h7" />
-                </svg>
-              </button>
-
-              {/* Exámenes de Imágenes */}
-              <button
-                onClick={() => toggleWindow('imagenologia')}
-                title="Solicitud de Exámenes de Imágenes"
-                className="relative w-10 h-10 rounded-full text-white hover:text-white/85 hover:bg-white/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
-              >
-                <span className="text-[17px] font-black tracking-tighter leading-none select-none flex items-center justify-center h-[22px] font-sans">
-                  RX
-                </span>
-              </button>
-
-              {/* Receta Médica */}
-              <button
-                onClick={() => toggleWindow('receta')}
-                title="Receta Médica"
-                className="relative w-10 h-10 rounded-full text-white hover:text-white/85 hover:bg-white/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0"
-              >
-                <svg className="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 2h8v3H8z" />
-                  <path d="M9 5v3a2 2 0 0 1-2 2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1a2 2 0 0 1-2-2V5" />
-                  <line x1="12" y1="12" x2="12" y2="16" />
-                  <line x1="10" y1="14" x2="14" y2="14" />
                 </svg>
               </button>
 

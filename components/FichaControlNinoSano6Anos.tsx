@@ -2,23 +2,66 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { FichaControlNinoSano6AnosFormData, User } from '../types';
 import FormField from './FormField';
 import CopyButton from './CopyButton';
+import SmartAntecedentesTextarea from './SmartAntecedentesTextarea';
+import SmartFarmacosTextarea from './SmartFarmacosTextarea';
+import SmartDietaTextarea from './SmartDietaTextarea';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
+
+const getAntecedentIcon = (label: string) => {
+  if (label === 'Alergias') return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-slate-700 shrink-0">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+    </svg>
+  );
+  if (label === 'Cirugías') return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-slate-700 shrink-0">
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6M12 9v6" />
+    </svg>
+  );
+  if (label === 'Hospitalizaciones') return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-slate-700 shrink-0">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0016.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 002 8.5c0 2.3 1.5 4.05 3 5.5l7 7 7-7z" />
+    </svg>
+  );
+  if (label === 'Controles con Especialistas') return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 text-slate-700 shrink-0">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+    </svg>
+  );
+  return null;
+};
+
+const initialExamenFisico6Anos = `- Examen general: Buenas condiciones generales, hidratado/a, bien perfundido/a. Ánimo tranquilo/a, reactivo/a. Contacto visual adecuado, interactúa activamente.
+- Piel y fanéreos: Piel y mucosas rosadas, limpias, hidratadas. Sin lesiones dermatológicas, sin acantosis nigricans, sin alopecia ni pediculosis. Uñas normales. Sin olor axilar ni signos de adrenarquia.
+- Cabeza y cuello: Cabeza simétrica, sin deformidades evidentes. Sin adenopatías palpables. Tiroides sin alteraciones palpables.
+- Oftalmológico: Agudeza visual (cartilla E) OD 20/20, OI 20/20. Reflejo rojo simétrico, sin estrabismo, motilidad ocular conservada.
+- Auditivo: Evaluación auditiva normal. Otoscopia: CAE libre, membrana timpánica indemne bilateral.
+- Cavidad oral: Dentición mixta, recambio dentario fisiológico, sin caries visibles, encías sanas sin gingivitis, sin maloclusión, higiene oral adecuada. Pauta CERO revisada.
+- Cardiovascular: RR2T, sin soplos.
+- Pulmonar: MP (+), sin ruidos agregados. Niega síntomas sugerentes de asma con ejercicio.
+- Abdomen: RHA (+), blando, depresible, indoloro. Sin masas ni visceromegalias. Sin hernias.
+- Genitourinario / Desarrollo puberal: Realizado con consentimiento/asentimiento. Genitales externos de aspecto normal, Tanner 1 (prepúber, G1P1/B1P1), sin signos de pubertad precoz. Testículos descendidos bilateralmente.
+- Musculoesquelético: Marcha normal y simétrica, simetría EEII conservada, actitud postural normolíneo. Test de Adams negativo, sin sospecha de escoliosis. Pie plano flexible fisiológico, sin desgaste asimétrico del calzado.
+- Neurológico: Marcha y carrera simétricas, sin déficit neurológico evidente. Fuerza y movilidad conservadas en 4 extremidades, ROT simétricos.`;
 
 const initialFormData: FichaControlNinoSano6AnosFormData = {
   // Encabezado
-  edad: '6 años',
+  edad: '6',
+  sexo: '',
   acompanante: '',
   parentesco: '',
   establecimientoEducacionalCurso: '',
 
   // Anamnesis - Antecedentes Generales
-  antecedentesMorbidos: 'Niega.',
-  cirugias: 'Niega.',
-  hospitalizaciones: 'Niega.',
-  medicamentos: 'Niega.',
-  alergias: 'Niega.',
-  controlesEspecialistas: 'Niega.',
-  enfermedadesConsultasRecientes: 'Sin eventos recientes.',
+  antecedentesMorbidos: '',
+  cirugias: 'Niega',
+  hospitalizaciones: 'Niega',
+  medicamentos: '',
+  alergias: 'Niega',
+  controlesEspecialistas: 'Niega',
+  enfermedadesConsultasRecientes: '',
   antecedentesFamiliaresRelevantes: 'Sin antecedentes relevantes.',
   vacunas: 'Al día.',
 
@@ -44,6 +87,7 @@ const initialFormData: FichaControlNinoSano6AnosFormData = {
   socioemocionalSospechaMaltrato: 'No.',
 
   // Alimentación
+  encuestaAlimentaria: '- CEREALES: \n- PAN: \n- FRUTAS: \n- VERDURAS: \n- LÁCTEOS: \n- CARNES BLANCAS: \n- CARNE ROJA: \n- PESCADOS/MARISCOS: \n- HUEVOS: \n- LEGUMBRES: \n- ALIMENTOS ALTOS EN SODIO: \n- AZÚCARES: \n- GOLOSINAS: \n- SNACKS SALADOS: \n- BEBIDAS/JUGOS: \n- AGUA: \n- COMIDA CHATARRA: \n',
   alimentacionComidasDiarias: '4 comidas diarias.',
   alimentacionDesayuno: 'Sí.',
   alimentacionFrutasVerduras: 'Diario.',
@@ -61,6 +105,7 @@ const initialFormData: FichaControlNinoSano6AnosFormData = {
   actividadFisicaPantallasComidas: 'No.',
 
   // Sueño
+  sueno: '10 horas/noche (21:00 a 07:00), sueño reparador. Niega ronquido habitual ni apneas.',
   suenoHoras: '10 horas/noche.',
   suenoHorarioHabitual: '21:00 a 07:00.',
   suenoReparador: 'Sí.',
@@ -108,6 +153,7 @@ const initialFormData: FichaControlNinoSano6AnosFormData = {
   efFr: '',
 
   // Examen General
+  efGeneralSegmentario: initialExamenFisico6Anos,
   efGeneral: 'Buenas condiciones generales. Hidratado/a, bien perfundido/a.',
   efAnimoEnergia: 'Tranquilo/a, reactivo/a.',
   efInteraccionContactoVisual: 'Contacto visual adecuado, interactúa activamente.',
@@ -219,21 +265,18 @@ const formSections: SectionConfig[] = [
     fields: [
       { name: 'edad', label: 'Edad' },
       { name: 'acompanante', label: 'Acompañante' },
-      { name: 'parentesco', label: 'Parentesco' },
-      { name: 'establecimientoEducacionalCurso', label: 'Establecimiento Educacional / Curso' },
     ]
   },
   {
     title: "2. Anamnesis - Antecedentes Generales",
     fields: [
       { name: 'antecedentesMorbidos', label: 'Antecedentes Mórbidos' },
+      { name: 'medicamentos', label: 'Fármacos' },
       { name: 'cirugias', label: 'Cirugías' },
-      { name: 'hospitalizaciones', label: 'Hospitalizaciones' },
-      { name: 'medicamentos', label: 'Medicamentos' },
       { name: 'alergias', label: 'Alergias' },
+      { name: 'hospitalizaciones', label: 'Hospitalizaciones' },
       { name: 'controlesEspecialistas', label: 'Controles con Especialistas' },
-      { name: 'enfermedadesConsultasRecientes', label: 'Enfermedades / Consultas Recientes' },
-      { name: 'antecedentesFamiliaresRelevantes', label: 'Antecedentes Familiares Relevantes' },
+      { name: 'antecedentesFamiliaresRelevantes', label: 'Antecedentes familiares' },
       { name: 'vacunas', label: 'Vacunas' },
     ]
   },
@@ -267,15 +310,7 @@ const formSections: SectionConfig[] = [
   {
     title: "5. Alimentación",
     fields: [
-      { name: 'alimentacionComidasDiarias', label: 'Número de Comidas Diarias' },
-      { name: 'alimentacionDesayuno', label: 'Desayuno (Sí/No)' },
-      { name: 'alimentacionFrutasVerduras', label: 'Frutas y Verduras' },
-      { name: 'alimentacionLacteos', label: 'Lácteos' },
-      { name: 'alimentacionAgua', label: 'Consumo de Agua' },
-      { name: 'alimentacionBebidasJugos', label: 'Bebidas / Jugos Azucarados' },
-      { name: 'alimentacionGolosinasSnacks', label: 'Golosinas / Snacks' },
-      { name: 'alimentacionComidaRapida', label: 'Comida Rápida / Ultraprocesados' },
-      { name: 'alimentacionConductasPreocupantes', label: 'Conductas Alimentarias Preocupantes' },
+      { name: 'encuestaAlimentaria', label: 'Encuesta alimentaria', isTextArea: true, rows: 10 },
     ]
   },
   {
@@ -290,10 +325,7 @@ const formSections: SectionConfig[] = [
   {
     title: "7. Sueño y Eliminación",
     fields: [
-      { name: 'suenoHoras', label: 'Horas de Sueño' },
-      { name: 'suenoHorarioHabitual', label: 'Horario Habitual' },
-      { name: 'suenoReparador', label: 'Sueño Reparador (Sí/No)' },
-      { name: 'suenoRonquidoApneas', label: 'Ronquido Habitual / Apneas' },
+      { name: 'sueno', label: 'Sueño', isTextArea: true, rows: 2 },
       { name: 'eliminacionDiuresis', label: 'Diuresis' },
       { name: 'eliminacionDeposiciones', label: 'Deposiciones' },
       { name: 'eliminacionEnuresis', label: 'Enuresis' },
@@ -301,21 +333,7 @@ const formSections: SectionConfig[] = [
     ]
   },
   {
-    title: "8. Salud Bucal, Visión y Audición",
-    fields: [
-      { name: 'saludBucalCepillado', label: 'Cepillado Dental (veces/día)' },
-      { name: 'saludBucalPastaFluorada', label: 'Pasta Fluorada (Sí/No)' },
-      { name: 'saludBucalControlVigente', label: 'Control Odontológico Vigente (Sí/No)' },
-      { name: 'saludBucalPautaCero', label: 'Pauta CERO' },
-      { name: 'saludBucalDolorCaries', label: 'Dolor / Caries Referidas' },
-      { name: 'visionDificultadVisual', label: 'Dificultad Visual Referida' },
-      { name: 'visionUsoLentes', label: 'Uso de Lentes (Sí/No)' },
-      { name: 'audicionDificultadAuditiva', label: 'Dificultad Auditiva Referida' },
-      { name: 'audicionOtitisRecurrente', label: 'Antecedentes de Otitis Recurrente' },
-    ]
-  },
-  {
-    title: "9. Seguridad y Riesgos",
+    title: "8. Seguridad y Riesgos",
     fields: [
       { name: 'seguridadCinturonRetencion', label: 'Sistema de Retención / Cinturón de Seguridad' },
       { name: 'seguridadCasco', label: 'Uso de Casco (Bicicleta/Scooter)' },
@@ -324,95 +342,20 @@ const formSections: SectionConfig[] = [
     ]
   },
   {
-    title: "10. Exploración - Antropometría y Signos Vitales",
+    title: "9. Examen Físico",
     fields: [
       { name: 'efPeso', label: 'Peso (kg)' },
       { name: 'efTalla', label: 'Talla (cm)' },
       { name: 'efImc', label: 'IMC (kg/m²)' },
-      { name: 'efImcE', label: 'IMC/E (DE)' },
-      { name: 'efTE', label: 'T/E (DE)' },
-      { name: 'efDiagnosticoNutricional', label: 'Diagnóstico Nutricional' },
-      { name: 'efDiagnosticoTalla', label: 'Diagnóstico de Talla' },
-      { name: 'efEvolucionCurva', label: 'Evolución Curva de Crecimiento' },
       { name: 'efPa', label: 'Presión Arterial (PA mmHg)' },
-      { name: 'efPercentilPa', label: 'Percentil PA según Edad/Sexo/Talla' },
       { name: 'efFc', label: 'Frecuencia Cardíaca (FC lpm)' },
-      { name: 'efFr', label: 'Frecuencia Respiratoria (FR rpm)' },
+      { name: 'efGeneralSegmentario', label: 'Examen Físico General/Segmentario', isTextArea: true, rows: 16 },
     ]
   },
   {
-    title: "11. Examen Físico Segmentario",
+    title: "10. Indicaciones",
     fields: [
-      { name: 'efGeneral', label: 'Examen General' },
-      { name: 'efAnimoEnergia', label: 'Estado de Ánimo / Energía' },
-      { name: 'efInteraccionContactoVisual', label: 'Interacción y Contacto Visual' },
-      { name: 'efPielMucosas', label: 'Piel y Mucosas' },
-      { name: 'efLesionesDermatologicas', label: 'Lesiones Dermatológicas' },
-      { name: 'efAcantosisNigricans', label: 'Acantosis Nigricans' },
-      { name: 'efAlopeciaPediculosis', label: 'Alopecia / Pediculosis' },
-      { name: 'efUnas', label: 'Uñas' },
-      { name: 'efOlorAxilarAdrenarquia', label: 'Olor Axilar / Adrenarquia' },
-      { name: 'efCabezaCuello', label: 'Cabeza y Cuello' },
-      { name: 'efAdenopatias', label: 'Adenopatías' },
-      { name: 'efTiroides', label: 'Tiroides' },
-    ]
-  },
-  {
-    title: "12. Examen de Sentidos, Cavidad Oral y Cardiopulmonar",
-    fields: [
-      { name: 'efAgudezaVisualOd', label: 'Agudeza Visual OD (Cartilla E)' },
-      { name: 'efAgudezaVisualOi', label: 'Agudeza Visual OI (Cartilla E)' },
-      { name: 'efReflejoRojo', label: 'Reflejo Rojo' },
-      { name: 'efEstrabismo', label: 'Estrabismo' },
-      { name: 'efMotilidadOcular', label: 'Motilidad Ocular' },
-      { name: 'efEvaluacionAuditiva', label: 'Evaluación Auditiva' },
-      { name: 'efOtoscopia', label: 'Otoscopia' },
-      { name: 'efDenticion', label: 'Dentición (Temporal/Mixta)' },
-      { name: 'efRecambioDentario', label: 'Recambio Dentario' },
-      { name: 'efCariesVisibles', label: 'Caries Visibles' },
-      { name: 'efEncias', label: 'Encías' },
-      { name: 'efMaloclusion', label: 'Maloclusión' },
-      { name: 'efHigieneOral', label: 'Higiene Oral' },
-      { name: 'efPautaCeroRevisada', label: 'Pauta CERO Revisada' },
-      { name: 'efCardiovascular', label: 'Cardiovascular' },
-      { name: 'efPulmonar', label: 'Pulmonar' },
-      { name: 'efSintomasAsmaEjercicio', label: 'Síntomas Sugerentes de Asma con Ejercicio' },
-    ]
-  },
-  {
-    title: "13. Abdomen, Genitourinario y Musculoesquelético",
-    fields: [
-      { name: 'efAbdomen', label: 'Abdomen' },
-      { name: 'efConsentimientoGenitales', label: 'Consentimiento/Asentimiento Examen Genital' },
-      { name: 'efGenitalesExternos', label: 'Genitales Externos' },
-      { name: 'efTanner', label: 'Tanner' },
-      { name: 'efSignosPubertadPrecoz', label: 'Signos de Pubertad Precoz' },
-      { name: 'efTesticulosDescendidos', label: 'Testículos Descendidos Bilateralmente' },
-      { name: 'efMarcha', label: 'Marcha' },
-      { name: 'efSimetriaEeii', label: 'Simetría EEII' },
-      { name: 'efActitudPostural', label: 'Actitud Postural' },
-      { name: 'efTestAdams', label: 'Test de Adams' },
-      { name: 'efEscoliosisSospechada', label: 'Escoliosis Sospechada' },
-      { name: 'efPies', label: 'Pies' },
-      { name: 'efDesgasteCalzado', label: 'Desgaste Asimétrico del Calzado' },
-      { name: 'efNeurologico', label: 'Neurológico' },
-      { name: 'efFuerzaMovilidad', label: 'Fuerza / Movilidad' },
-      { name: 'efReflejosSimetria', label: 'Reflejos / Simetría' },
-    ]
-  },
-  {
-    title: "14. Cuestionarios y Pautas",
-    fields: [
-      { name: 'cuestionarioSaludInfantil', label: 'Cuestionario de Salud Infantil (Aplicado/Revisado)' },
-      { name: 'cuestionarioHallazgos', label: 'Hallazgos Relevantes Cuestionario' },
-      { name: 'pautaCeroResultado', label: 'Resultado Pauta CERO' },
-    ]
-  },
-  {
-    title: "15. Diagnósticos e Indicaciones",
-    fields: [
-      { name: 'diagnosticos', label: 'Diagnósticos', isTextArea: true, rows: 6 },
-      { name: 'indicaciones', label: 'Indicaciones', isTextArea: true, rows: 8 },
+      { name: 'indicaciones', label: 'Indicaciones', isTextArea: true, rows: 10 },
     ]
   }
 ];
@@ -423,7 +366,7 @@ interface FichaControlNinoSano6AnosProps {
 }
 
 const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ onBackToMenu, loggedInUser }) => {
-  const [formData, setFormData] = useFormLocalStorage<FichaControlNinoSano6AnosFormData>('local_FichaControlNinoSano6Anos_v2', initialFormData);
+  const [formData, setFormData] = useFormLocalStorage<FichaControlNinoSano6AnosFormData>('local_FichaControlNinoSano6Anos_v6', initialFormData);
   const [anamnesisText, setAnamnesisText] = useState('');
   const [exploracionText, setExploracionText] = useState('');
   const [actuacionText, setActuacionText] = useState('');
@@ -445,10 +388,12 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     let anamnesis = `CONTROL DE SALUD INFANTIL – 6 AÑOS\n`;
     anamnesis += `---------------------------------------\n`;
     anamnesis += `FECHA CONTROL: ${todayStr}\n`;
-    anamnesis += `EDAD: ${formData.edad || '6 años'}\n`;
+    const edadDisplay = formData.edad
+      ? (/^\d+$/.test(formData.edad.trim()) ? `${formData.edad.trim()} años` : formData.edad)
+      : '6 años';
+    anamnesis += `EDAD: ${edadDisplay}\n`;
+    if (formData.sexo) anamnesis += `SEXO: ${formData.sexo}\n`;
     if (formData.acompanante) anamnesis += `ACOMPAÑANTE: ${formData.acompanante}\n`;
-    if (formData.parentesco) anamnesis += `PARENTESCO: ${formData.parentesco}\n`;
-    if (formData.establecimientoEducacionalCurso) anamnesis += `ESTABLECIMIENTO EDUCACIONAL/CURSO: ${formData.establecimientoEducacionalCurso}\n`;
     anamnesis += `PROFESIONAL: ${loggedInUser?.fullName || 'Médico/a / Enfermero/a'}\n`;
     anamnesis += `MOTIVO: Control de salud infantil de los 6 años\n`;
     anamnesis += `---------------------------------------\n\n`;
@@ -456,13 +401,12 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     anamnesis += `ANAMNESIS\n`;
     anamnesis += `ANTECEDENTES GENERALES:\n`;
     anamnesis += `- Antecedentes mórbidos: ${formData.antecedentesMorbidos || 'Niega'}\n`;
+    anamnesis += `- Fármacos: ${formData.medicamentos || 'Niega'}\n`;
     anamnesis += `- Cirugías: ${formData.cirugias || 'Niega'}\n`;
-    anamnesis += `- Hospitalizaciones: ${formData.hospitalizaciones || 'Niega'}\n`;
-    anamnesis += `- Medicamentos: ${formData.medicamentos || 'Niega'}\n`;
     anamnesis += `- Alergias: ${formData.alergias || 'Niega'}\n`;
+    anamnesis += `- Hospitalizaciones: ${formData.hospitalizaciones || 'Niega'}\n`;
     anamnesis += `- Controles con especialistas: ${formData.controlesEspecialistas || 'Niega'}\n`;
-    anamnesis += `- Enfermedades/consultas recientes: ${formData.enfermedadesConsultasRecientes || 'Sin eventos'}\n`;
-    anamnesis += `- Antecedentes familiares relevantes: ${formData.antecedentesFamiliaresRelevantes || 'Sin antecedentes'}\n`;
+    anamnesis += `- Antecedentes familiares: ${formData.antecedentesFamiliaresRelevantes || 'Sin antecedentes'}\n`;
     anamnesis += `- Vacunas: ${formData.vacunas || 'Al día'}\n\n`;
 
     anamnesis += `ESCOLARIDAD Y DESARROLLO:\n`;
@@ -486,16 +430,12 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     anamnesis += `- Eventos vitales/estresores recientes: ${formData.socioemocionalEventosEstresores || 'Sin eventos'}\n`;
     anamnesis += `- Sospecha de maltrato/negligencia: ${formData.socioemocionalSospechaMaltrato || 'No'}\n\n`;
 
-    anamnesis += `ALIMENTACIÓN:\n`;
-    anamnesis += `- Número de comidas diarias: ${formData.alimentacionComidasDiarias || '4'}\n`;
-    anamnesis += `- Desayuno: ${formData.alimentacionDesayuno || 'Sí'}\n`;
-    anamnesis += `- Frutas/verduras: ${formData.alimentacionFrutasVerduras || 'Diario'}\n`;
-    anamnesis += `- Lácteos: ${formData.alimentacionLacteos || '2-3 porciones/día'}\n`;
-    anamnesis += `- Agua: ${formData.alimentacionAgua || 'Habitual'}\n`;
-    anamnesis += `- Bebidas/jugos azucarados: ${formData.alimentacionBebidasJugos || 'Escaso'}\n`;
-    anamnesis += `- Golosinas/snacks: ${formData.alimentacionGolosinasSnacks || 'Ocasional'}\n`;
-    anamnesis += `- Comida rápida/ultraprocesados: ${formData.alimentacionComidaRapida || 'Ocasional'}\n`;
-    anamnesis += `- Conductas alimentarias preocupantes: ${formData.alimentacionConductasPreocupantes || 'Niega'}\n\n`;
+    anamnesis += `ALIMENTACIÓN (ENCUESTA ALIMENTARIA):\n`;
+    if (formData.encuestaAlimentaria && formData.encuestaAlimentaria.trim()) {
+      anamnesis += `${formData.encuestaAlimentaria.trim()}\n\n`;
+    } else {
+      anamnesis += `- Sin registro.\n\n`;
+    }
 
     anamnesis += `ACTIVIDAD FÍSICA Y SEDENTARISMO:\n`;
     anamnesis += `- Actividad física/juego activo: ${formData.actividadFisicaMinutosDia || '60 min/día'}\n`;
@@ -504,29 +444,13 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     anamnesis += `- Televisión/pantallas durante comidas: ${formData.actividadFisicaPantallasComidas || 'No'}\n\n`;
 
     anamnesis += `SUEÑO:\n`;
-    anamnesis += `- Horas de sueño: ${formData.suenoHoras || '10 horas'}\n`;
-    anamnesis += `- Horario habitual: ${formData.suenoHorarioHabitual || '21:00 a 07:00'}\n`;
-    anamnesis += `- Sueño reparador: ${formData.suenoReparador || 'Sí'}\n`;
-    anamnesis += `- Ronquido habitual/apneas: ${formData.suenoRonquidoApneas || 'Niega'}\n\n`;
+    anamnesis += `- ${formData.sueno || '10 horas/noche (21:00 a 07:00), sueño reparador. Niega ronquido habitual ni apneas.'}\n\n`;
 
     anamnesis += `ELIMINACIÓN:\n`;
     anamnesis += `- Diuresis: ${formData.eliminacionDiuresis || 'Conservada'}\n`;
     anamnesis += `- Deposiciones: ${formData.eliminacionDeposiciones || 'Conservadas'}\n`;
     anamnesis += `- Enuresis: ${formData.eliminacionEnuresis || 'Niega'}\n`;
     anamnesis += `- Encopresis: ${formData.eliminacionEncopresis || 'Niega'}\n\n`;
-
-    anamnesis += `SALUD BUCAL:\n`;
-    anamnesis += `- Cepillado dental: ${formData.saludBucalCepillado || '2-3 veces/día'}\n`;
-    anamnesis += `- Pasta fluorada: ${formData.saludBucalPastaFluorada || 'Sí'}\n`;
-    anamnesis += `- Control odontológico vigente: ${formData.saludBucalControlVigente || 'Sí'}\n`;
-    anamnesis += `- Pauta CERO: ${formData.saludBucalPautaCero || 'Realizada'}\n`;
-    anamnesis += `- Dolor/caries referidas: ${formData.saludBucalDolorCaries || 'Niega'}\n\n`;
-
-    anamnesis += `VISIÓN/AUDICIÓN:\n`;
-    anamnesis += `- Dificultad visual referida: ${formData.visionDificultadVisual || 'Niega'}\n`;
-    anamnesis += `- Uso de lentes: ${formData.visionUsoLentes || 'No'}\n`;
-    anamnesis += `- Dificultad auditiva: ${formData.audicionDificultadAuditiva || 'Niega'}\n`;
-    anamnesis += `- Antecedentes de otitis recurrente: ${formData.audicionOtitisRecurrente || 'Niega'}\n\n`;
 
     anamnesis += `SEGURIDAD:\n`;
     anamnesis += `- Uso de sistema de retención/cinturón según corresponda: ${formData.seguridadCinturonRetencion || 'Sí'}\n`;
@@ -538,101 +462,16 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     exploracion += `ANTROPOMETRÍA:\n`;
     exploracion += `- Peso: ${formData.efPeso ? formData.efPeso + ' kg' : '___ kg'}\n`;
     exploracion += `- Talla: ${formData.efTalla ? formData.efTalla + ' cm' : '___ cm'}\n`;
-    exploracion += `- IMC: ${formData.efImc ? formData.efImc + ' kg/m²' : '___ kg/m²'}\n`;
-    if (formData.efImcE) exploracion += `- IMC/E: ${formData.efImcE} DE\n`;
-    if (formData.efTE) exploracion += `- T/E: ${formData.efTE} DE\n`;
-    exploracion += `- Diagnóstico nutricional: ${formData.efDiagnosticoNutricional || 'Eutrófico/a'}\n`;
-    exploracion += `- Diagnóstico de talla: ${formData.efDiagnosticoTalla || 'Talla normal'}\n`;
-    exploracion += `- Evolución curva de crecimiento: ${formData.efEvolucionCurva || 'Normocrecimiento'}\n\n`;
+    exploracion += `- IMC: ${formData.efImc ? formData.efImc + ' kg/m²' : '___ kg/m²'}\n\n`;
 
     exploracion += `SIGNOS VITALES:\n`;
     exploracion += `- PA: ${formData.efPa || '___ / ___ mmHg'}\n`;
-    if (formData.efPercentilPa) exploracion += `- Percentil PA según edad/sexo/talla: ${formData.efPercentilPa}\n`;
-    exploracion += `- FC: ${formData.efFc ? formData.efFc + ' lpm' : '___ lpm'}\n`;
-    if (formData.efFr) exploracion += `- FR: ${formData.efFr} rpm\n`;
-    exploracion += `\n`;
+    exploracion += `- FC: ${formData.efFc ? formData.efFc + ' lpm' : '___ lpm'}\n\n`;
 
-    exploracion += `EXAMEN GENERAL:\n`;
-    exploracion += `${formData.efGeneral || 'Buenas condiciones generales. Hidratado/a, bien perfundido/a.'}\n`;
-    if (formData.efAnimoEnergia) exploracion += `- Estado de ánimo/energía: ${formData.efAnimoEnergia}\n`;
-    if (formData.efInteraccionContactoVisual) exploracion += `- Interacción y contacto visual: ${formData.efInteraccionContactoVisual}\n`;
-    exploracion += `\n`;
+    exploracion += `EXAMEN FÍSICO GENERAL/SEGMENTARIO:\n`;
+    exploracion += `${formData.efGeneralSegmentario || initialExamenFisico6Anos}\n`;
 
-    exploracion += `PIEL Y FANÉREOS:\n`;
-    exploracion += `- Piel y mucosas: ${formData.efPielMucosas || 'Normales'}\n`;
-    exploracion += `- Lesiones dermatológicas: ${formData.efLesionesDermatologicas || 'No'}\n`;
-    exploracion += `- Acantosis nigricans: ${formData.efAcantosisNigricans || 'No'}\n`;
-    exploracion += `- Alopecia/pediculosis: ${formData.efAlopeciaPediculosis || 'No'}\n`;
-    exploracion += `- Uñas: ${formData.efUnas || 'Normales'}\n`;
-    exploracion += `- Olor axilar/adrenarquia: ${formData.efOlorAxilarAdrenarquia || 'Sin adrenarquia'}\n\n`;
-
-    exploracion += `CABEZA Y CUELLO:\n`;
-    exploracion += `${formData.efCabezaCuello || 'Cabeza sin alteraciones evidentes.'}\n`;
-    exploracion += `- Adenopatías: ${formData.efAdenopatias || 'No'}\n`;
-    exploracion += `- Tiroides: ${formData.efTiroides || 'Sin alteraciones'}\n\n`;
-
-    exploracion += `OFTALMOLÓGICO:\n`;
-    exploracion += `Agudeza visual con cartilla E:\n`;
-    exploracion += `- OD: ${formData.efAgudezaVisualOd || '20/20'}\n`;
-    exploracion += `- OI: ${formData.efAgudezaVisualOi || '20/20'}\n`;
-    exploracion += `- Reflejo rojo: ${formData.efReflejoRojo || 'Simétrico'}\n`;
-    exploracion += `- Estrabismo: ${formData.efEstrabismo || 'No'}\n`;
-    exploracion += `- Motilidad ocular: ${formData.efMotilidadOcular || 'Conservada'}\n\n`;
-
-    exploracion += `AUDITIVO:\n`;
-    exploracion += `- Evaluación auditiva: ${formData.efEvaluacionAuditiva || 'Normal'}\n`;
-    exploracion += `- Otoscopia: ${formData.efOtoscopia || 'Normal bilateral'}\n\n`;
-
-    exploracion += `CAVIDAD ORAL:\n`;
-    exploracion += `- Dentición: ${formData.efDenticion || 'Mixta'}\n`;
-    exploracion += `- Recambio dentario: ${formData.efRecambioDentario || 'Fisiológico'}\n`;
-    exploracion += `- Caries visibles: ${formData.efCariesVisibles || 'No'}\n`;
-    exploracion += `- Encías: ${formData.efEncias || 'Sanas'}\n`;
-    exploracion += `- Maloclusión: ${formData.efMaloclusion || 'No'}\n`;
-    exploracion += `- Higiene oral: ${formData.efHigieneOral || 'Adecuada'}\n`;
-    exploracion += `- Pauta CERO revisada: ${formData.efPautaCeroRevisada || 'Sí'}\n\n`;
-
-    exploracion += `CARDIOPULMONAR:\n`;
-    exploracion += `- Cardiovascular: ${formData.efCardiovascular || 'RR2T, sin soplos.'}\n`;
-    exploracion += `- Pulmonar: ${formData.efPulmonar || 'MP (+), sin ruidos agregados.'}\n`;
-    exploracion += `- Síntomas sugerentes de asma con ejercicio u otras circunstancias: ${formData.efSintomasAsmaEjercicio || 'Niega'}\n\n`;
-
-    exploracion += `ABDOMEN:\n`;
-    exploracion += `${formData.efAbdomen || 'RHA (+), blando, depresible, indoloro. Sin masas ni visceromegalias. Sin hernias.'}\n\n`;
-
-    exploracion += `GENITOURINARIO/DESARROLLO PUBERAL:\n`;
-    exploracion += `- Examen realizado con consentimiento/asentimiento: ${formData.efConsentimientoGenitales || 'Sí'}\n`;
-    exploracion += `- Genitales externos: ${formData.efGenitalesExternos || 'Aspecto normal'}\n`;
-    exploracion += `- Tanner: ${formData.efTanner || 'Tanner 1 (Prepúber)'}\n`;
-    exploracion += `- Signos de pubertad precoz: ${formData.efSignosPubertadPrecoz || 'No'}\n`;
-    exploracion += `- Testículos descendidos bilateralmente: ${formData.efTesticulosDescendidos || 'Sí'}\n\n`;
-
-    exploracion += `MUSCULOESQUELÉTICO:\n`;
-    exploracion += `- Marcha: ${formData.efMarcha || 'Normal'}\n`;
-    exploracion += `- Simetría EEII: ${formData.efSimetriaEeii || 'Conservada'}\n`;
-    exploracion += `- Actitud postural: ${formData.efActitudPostural || 'Normolineo'}\n`;
-    exploracion += `- Test de Adams: ${formData.efTestAdams || 'Negativo'}\n`;
-    exploracion += `- Escoliosis sospechada: ${formData.efEscoliosisSospechada || 'No'}\n`;
-    exploracion += `- Pies: ${formData.efPies || 'Pie plano flexible'}\n`;
-    exploracion += `- Desgaste asimétrico del calzado: ${formData.efDesgasteCalzado || 'No'}\n\n`;
-
-    exploracion += `NEUROLÓGICO:\n`;
-    exploracion += `${formData.efNeurologico || 'Marcha y carrera simétricas. Sin déficit neurológico evidente.'}\n`;
-    if (formData.efFuerzaMovilidad) exploracion += `- Fuerza/movilidad: ${formData.efFuerzaMovilidad}\n`;
-    if (formData.efReflejosSimetria) exploracion += `- Reflejos/simetría: ${formData.efReflejosSimetria}\n`;
-    exploracion += `\n`;
-
-    exploracion += `CUESTIONARIO DE SALUD INFANTIL:\n`;
-    exploracion += `- Aplicado/revisado: ${formData.cuestionarioSaludInfantil || 'Sí'}\n`;
-    exploracion += `- Hallazgos relevantes: ${formData.cuestionarioHallazgos || 'Sin hallazgos patológicos'}\n\n`;
-
-    exploracion += `PAUTA CERO:\n`;
-    exploracion += `- Resultado: ${formData.pautaCeroResultado || 'Bajo riesgo de caries'}\n`;
-
-    let actuacion = `DIAGNÓSTICOS:\n`;
-    actuacion += `${formData.diagnosticos || 'Escolar de 6 años en control de salud.'}\n\n`;
-
-    actuacion += `ACTUACIÓN\nINDICACIONES:\n`;
+    let actuacion = `ACTUACIÓN\nINDICACIONES:\n`;
     actuacion += `${formData.indicaciones || ''}\n`;
 
     return {
@@ -675,6 +514,42 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
     setFormData(initialFormData);
   };
 
+  const renderAntecedentCheckbox = (label: string, name: keyof FichaControlNinoSano6AnosFormData) => {
+    const isNiega = formData[name] === 'Niega' || formData[name] === 'Niega.';
+    const icon = getAntecedentIcon(label);
+    return (
+      <div key={name} className="flex items-end gap-3">
+        <div className="flex-grow">
+          <FormField
+            label={label}
+            id={name}
+            name={name}
+            value={(formData[name] as string) || ''}
+            onChange={handleChange}
+            placeholder={`Detalle de ${label.toLowerCase()}...`}
+            disabled={isNiega}
+            inputClassName="!h-[42px] !text-slate-800 placeholder:opacity-50"
+            labelPrefix={icon}
+          />
+        </div>
+        <div className="flex items-center flex-shrink-0">
+          <label className={`flex items-center justify-center gap-2 cursor-pointer border px-3 rounded-lg shadow-sm transition-colors h-[42px] ${isNiega ? 'bg-sky-50 border-sky-500 text-sky-700' : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-50'}`}>
+            <input
+              type="checkbox"
+              checked={isNiega}
+              onChange={(e) => {
+                const val = e.target.checked ? 'Niega' : '';
+                setFormData(prev => ({ ...prev, [name]: val }));
+              }}
+              className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500"
+            />
+            <span className="text-[10px] font-black uppercase whitespace-nowrap tracking-tighter">Niega</span>
+          </label>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="w-full flex flex-col">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 w-full items-start h-auto lg:h-[calc(100vh-72px)] lg:overflow-hidden relative">
@@ -683,21 +558,137 @@ const FichaControlNinoSano6Anos: React.FC<FichaControlNinoSano6AnosProps> = ({ o
             {formSections.map(section => (
               <section key={section.title} className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                 <h3 className="text-base font-bold text-sky-700 border-b border-sky-200 pb-1">{section.title}</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
-                  {section.fields.map(field => (
-                    <div key={field.name} className={field.isTextArea ? "md:col-span-2" : ""}>
+                {section.title === "1. Datos del Control" ? (
+                  <div className="flex flex-col gap-3 mt-1">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <FormField
-                        label={field.label}
-                        id={field.name}
-                        name={field.name}
-                        value={formData[field.name] || ''}
-                        onChange={handleChange}
-                        isTextArea={field.isTextArea}
-                        rows={field.rows || 2}
+                        label="Edad"
+                        id="edad"
+                        name="edad"
+                        value={formData.edad || ''}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '');
+                          setFormData(prev => ({ ...prev, edad: val }));
+                        }}
+                        placeholder="Edad en años..."
+                        inputClassName="!h-[42px] !text-slate-800 placeholder:opacity-50"
+                        containerClassName="mb-1"
                       />
+                      <div className="mb-1">
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">Sexo:</label>
+                        <div className="flex items-center space-x-4 h-[42px]">
+                          {["Masculino", "Femenino"].map(opt => (
+                            <label key={opt} className="flex items-center text-sm cursor-pointer">
+                              <input
+                                type="radio"
+                                name="sexo"
+                                value={opt}
+                                checked={formData.sexo === opt}
+                                onChange={() => setFormData(prev => ({ ...prev, sexo: opt }))}
+                                className="form-radio h-4 w-4 text-sky-600 transition duration-150 ease-in-out"
+                              />
+                              <span className="ml-2 text-slate-700">{opt}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                  ))}
-                </div>
+                    <FormField
+                      label="Acompañante"
+                      id="acompanante"
+                      name="acompanante"
+                      value={formData.acompanante || ''}
+                      onChange={handleChange}
+                    />
+                  </div>
+                ) : section.title === "2. Anamnesis - Antecedentes Generales" ? (
+                  <div className="flex flex-col gap-3 mt-1">
+                    <SmartAntecedentesTextarea
+                      label="Antecedentes Mórbidos"
+                      id="antecedentesMorbidos"
+                      name="antecedentesMorbidos"
+                      value={formData.antecedentesMorbidos || ''}
+                      onChange={(val) => setFormData(prev => ({ ...prev, antecedentesMorbidos: val }))}
+                      rows={2}
+                      placeholder="Antecedentes mórbidos relevantes..."
+                    />
+                    <SmartFarmacosTextarea
+                      label="Fármacos"
+                      id="medicamentos"
+                      name="medicamentos"
+                      value={formData.medicamentos || ''}
+                      onChange={(val) => setFormData(prev => ({ ...prev, medicamentos: val }))}
+                      rows={4}
+                      placeholder="Fármacos en uso..."
+                    />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-1">
+                      {renderAntecedentCheckbox("Cirugías", "cirugias")}
+                      {renderAntecedentCheckbox("Alergias", "alergias")}
+                      {renderAntecedentCheckbox("Hospitalizaciones", "hospitalizaciones")}
+                      {renderAntecedentCheckbox("Controles con Especialistas", "controlesEspecialistas")}
+                    </div>
+                    <FormField
+                      label="Antecedentes familiares"
+                      id="antecedentesFamiliaresRelevantes"
+                      name="antecedentesFamiliaresRelevantes"
+                      value={formData.antecedentesFamiliaresRelevantes || ''}
+                      onChange={handleChange}
+                    />
+                    <FormField
+                      label="Vacunas"
+                      id="vacunas"
+                      name="vacunas"
+                      value={formData.vacunas || ''}
+                      onChange={handleChange}
+                    />
+                  </div>
+                ) : section.title === "5. Alimentación" ? (
+                  <div className="mt-1">
+                    <SmartDietaTextarea
+                      label="Encuesta alimentaria"
+                      id="encuestaAlimentaria"
+                      name="encuestaAlimentaria"
+                      value={formData.encuestaAlimentaria || ''}
+                      onChange={(val) => setFormData(prev => ({ ...prev, encuestaAlimentaria: val }))}
+                      rows={10}
+                    />
+                  </div>
+                ) : section.title === "9. Examen Físico" ? (
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mt-1">
+                      <FormField label="Peso (kg)" id="efPeso" name="efPeso" value={formData.efPeso || ''} onChange={handleChange} type="number" step="0.1" inputClassName="!h-[42px]" />
+                      <FormField label="Talla (cm)" id="efTalla" name="efTalla" value={formData.efTalla || ''} onChange={handleChange} type="number" inputClassName="!h-[42px]" />
+                      <FormField label="IMC (kg/m²)" id="efImc" name="efImc" value={formData.efImc || ''} onChange={handleChange} readOnly disabled inputClassName="!h-[42px]" />
+                      <FormField label="PA (mmHg)" id="efPa" name="efPa" value={formData.efPa || ''} onChange={handleChange} inputClassName="!h-[42px]" />
+                      <FormField label="FC (lpm)" id="efFc" name="efFc" value={formData.efFc || ''} onChange={handleChange} type="number" inputClassName="!h-[42px]" />
+                    </div>
+                    <FormField
+                      label="Examen Físico General/Segmentario"
+                      id="efGeneralSegmentario"
+                      name="efGeneralSegmentario"
+                      value={formData.efGeneralSegmentario || ''}
+                      onChange={handleChange}
+                      isTextArea
+                      rows={16}
+                    />
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-3 mt-1">
+                    {section.fields.map(field => (
+                      <div key={field.name} className="w-full">
+                        <FormField
+                          label={field.label}
+                          id={field.name}
+                          name={field.name}
+                          value={formData[field.name] || ''}
+                          onChange={handleChange}
+                          isTextArea={field.isTextArea}
+                          rows={field.rows || 2}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             ))}
 

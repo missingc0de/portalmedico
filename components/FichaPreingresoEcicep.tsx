@@ -280,7 +280,7 @@ const initialFormData: FichaPreingresoEcicepFormData = {
   consultasUrgenciasDetalle: '',
   adherenciaTratamientoPresentes: false,
   adherenciaTratamientoDetalle: '',
-  encuestaAlimentaria: '- PAN: \n- LÍQUIDOS: \n- LÁCTEOS: \n- INFUSIONES: \n- AZÚCAR: \n- FRUTAS: \n- ENSALADAS: \n- ARROZ/FIDEOS: \n- GOLOSINAS: \n',
+  encuestaAlimentaria: '- CEREALES: \n- PAN: \n- FRUTAS: \n- VERDURAS: \n- LÁCTEOS: \n- CARNES BLANCAS: \n- CARNE ROJA: \n- PESCADOS/MARISCOS: \n- HUEVOS: \n- LEGUMBRES: \n- ALIMENTOS ALTOS EN SODIO: \n- AZÚCARES: \n- GOLOSINAS: \n- SNACKS SALADOS: \n- BEBIDAS/JUGOS: \n- AGUA: \n- COMIDA CHATARRA: \n',
   pautaAlimentariaId: '',
   pautaAlimentariaNombre: '',
   pautaAlimentariaFavorecer: '',

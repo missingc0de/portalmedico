@@ -42,7 +42,9 @@ const SmartDietaTextarea: React.FC<SmartDietaTextareaProps> = ({
   };
 
   const highlightDietaLine = (line: string, index: number) => {
-    const match = line.match(/^(\s*-\s*)(PAN|LÍQUIDOS|LÁCTEOS|INFUSIONES|AZÚCAR|FRUTAS|ENSALADAS|ARROZ\/FIDEOS|GOLOSINAS)(.*?)$/i);
+    const match = line.match(
+      /^(\s*-\s*)(ALIMENTOS ALTOS EN SODIO|PESCADOS\/MARISCOS|CARNES BLANCAS|SNACKS SALADOS|COMIDA CHATARRA|BEBIDAS\/JUGOS|ARROZ\/FIDEOS|CARNE ROJA|INFUSIONES|ENSALADAS|GOLOSINAS|LEGUMBRES|LÍQUIDOS|CEREALES|VERDURAS|AZÚCARES|LÁCTEOS|FRUTAS|HUEVOS|AZÚCAR|AGUA|PAN)(.*?)$/i
+    );
     if (match) {
       const prefix = match[1];
       const word = match[2];
@@ -50,15 +52,43 @@ const SmartDietaTextarea: React.FC<SmartDietaTextareaProps> = ({
 
       let colorClass = 'bg-slate-200 text-transparent rounded px-0.5 inline';
       const wordUpper = word.toUpperCase();
-      if (wordUpper === 'PAN') colorClass = 'bg-amber-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'LÍQUIDOS') colorClass = 'bg-cyan-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'LÁCTEOS') colorClass = 'bg-sky-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'INFUSIONES') colorClass = 'bg-emerald-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'AZÚCAR') colorClass = 'bg-rose-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'FRUTAS') colorClass = 'bg-red-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'ENSALADAS') colorClass = 'bg-green-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'ARROZ/FIDEOS') colorClass = 'bg-yellow-200/80 text-transparent rounded px-0.5 inline';
-      else if (wordUpper === 'GOLOSINAS') colorClass = 'bg-purple-200/80 text-transparent rounded px-0.5 inline';
+      if (wordUpper === 'CEREALES' || wordUpper === 'ARROZ/FIDEOS') {
+        colorClass = 'bg-yellow-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'PAN') {
+        colorClass = 'bg-amber-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'FRUTAS') {
+        colorClass = 'bg-rose-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'VERDURAS' || wordUpper === 'ENSALADAS') {
+        colorClass = 'bg-green-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'LÁCTEOS') {
+        colorClass = 'bg-sky-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'CARNES BLANCAS') {
+        colorClass = 'bg-orange-100/95 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'CARNE ROJA') {
+        colorClass = 'bg-red-200/85 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'PESCADOS/MARISCOS') {
+        colorClass = 'bg-teal-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'HUEVOS') {
+        colorClass = 'bg-amber-100/95 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'LEGUMBRES') {
+        colorClass = 'bg-lime-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'ALIMENTOS ALTOS EN SODIO') {
+        colorClass = 'bg-orange-200/85 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'AZÚCARES' || wordUpper === 'AZÚCAR') {
+        colorClass = 'bg-pink-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'GOLOSINAS') {
+        colorClass = 'bg-purple-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'SNACKS SALADOS') {
+        colorClass = 'bg-amber-300/70 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'BEBIDAS/JUGOS') {
+        colorClass = 'bg-fuchsia-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'AGUA' || wordUpper === 'LÍQUIDOS') {
+        colorClass = 'bg-cyan-200/80 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'COMIDA CHATARRA') {
+        colorClass = 'bg-red-300/75 text-transparent rounded px-0.5 inline';
+      } else if (wordUpper === 'INFUSIONES') {
+        colorClass = 'bg-emerald-200/80 text-transparent rounded px-0.5 inline';
+      }
 
       return (
         <div key={index} className="min-h-[1.25rem]">

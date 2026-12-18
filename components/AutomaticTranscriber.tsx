@@ -111,6 +111,8 @@ const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUse
 
   // Pestaña activa del Cuadro de Honor: 'hoy' | 'ranking' | 'historico'
   const [leaderboardTab, setLeaderboardTab] = useState<'hoy' | 'ranking' | 'historico'>('hoy');
+  const [showQuickRanking, setShowQuickRanking] = useState<boolean>(false);
+  const [quickRankingTab, setQuickRankingTab] = useState<'ranking' | 'historico'>('ranking');
   
   // Historial completo de partidas cargadas desde Firestore / LocalStorage
   const [dailyHistory, setDailyHistory] = useState<SudokuRecord[]>(() => {
@@ -767,9 +769,19 @@ const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUse
           </div>
         )}
 
-        {/* Sombreado leve antes de iniciar (sin difuminar) */}
-        {!isStarted && !isCompleted && !isGameOver && (
+        {/* Sombreado leve antes de iniciar (sin difuminar) + botón de trofeo arriba a la derecha */}
+        {!isStarted && !isCompleted && !isGameOver && !showQuickRanking && (
           <div className="absolute inset-0 bg-slate-900/25 z-40 flex flex-col items-center justify-center p-3 text-center animate-fadeIn">
+            <button
+              type="button"
+              onClick={() => setShowQuickRanking(true)}
+              className="absolute top-2 right-2 w-8 h-8 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-white shadow-lg ring-2 ring-white/80 flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              title="Ver Ranking Mensual e Histórico"
+            >
+              <svg className="w-4 h-4 fill-current text-white" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z" />
+              </svg>
+            </button>
             <button
               id="sudoku-start-button"
               type="button"
@@ -779,6 +791,133 @@ const AutomaticTranscriber: React.FC<AutomaticTranscriberProps> = ({ loggedInUse
               <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
               Iniciar Sudoku
             </button>
+          </div>
+        )}
+
+        {/* Vista rápida de Ranking Mensual e Histórico (contenida solo dentro de la ventanita del Sudoku) */}
+        {!isStarted && !isCompleted && !isGameOver && showQuickRanking && (
+          <div className="absolute inset-0 bg-white dark:bg-[#1A1B26] z-50 flex flex-col p-2.5 overflow-hidden animate-fadeIn">
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200 dark:border-[#2E303E] shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm">🏆</span>
+                <span className="text-xs font-extrabold text-slate-800 dark:text-white truncate">
+                  Ranking Sudoku
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickRanking(false)}
+                className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#252736] dark:hover:bg-[#32354A] text-slate-500 hover:text-slate-800 dark:text-slate-300 flex items-center justify-center text-xs font-bold transition-colors cursor-pointer shrink-0"
+                title="Cerrar ranking"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-[#1E1F2A] p-0.5 rounded-lg border border-slate-200/70 dark:border-[#2E303E] text-[10px] mb-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setQuickRankingTab('ranking')}
+                className={`py-0.5 rounded font-bold transition-all cursor-pointer text-center ${
+                  quickRankingTab === 'ranking'
+                    ? 'bg-white dark:bg-[#16161E] text-sky-700 dark:text-sky-400 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                Mensual
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickRankingTab('historico')}
+                className={`py-0.5 rounded font-bold transition-all cursor-pointer text-center ${
+                  quickRankingTab === 'historico'
+                    ? 'bg-white dark:bg-[#16161E] text-sky-700 dark:text-sky-400 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                Histórico
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5">
+              {quickRankingTab === 'ranking' && (
+                monthlyRanking.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-center text-slate-400 text-[11px]">
+                    Sin puntajes este mes.
+                  </div>
+                ) : (
+                  monthlyRanking.map((user, idx) => (
+                    <div
+                      key={idx}
+                      className={`px-2 py-1 rounded-lg flex items-center justify-between text-xs border ${
+                        idx === 0
+                          ? 'bg-amber-50/70 border-amber-200/90'
+                          : idx === 1
+                          ? 'bg-slate-100/70 border-slate-200'
+                          : idx === 2
+                          ? 'bg-orange-50/70 border-orange-200/80'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-hidden">
+                        <span className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0 ? 'bg-amber-400 text-amber-950' : idx === 1 ? 'bg-slate-300 text-slate-800' : idx === 2 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate text-[10.5px]">
+                          {user.name} {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : ''}
+                        </span>
+                      </div>
+                      <span className={`px-1.5 py-0.5 font-black text-[9.5px] rounded-md border shrink-0 ${
+                        user.totalScore >= 0 ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-red-50 text-red-700 border-red-300'
+                      }`}>
+                        ⭐ {user.totalScore}
+                      </span>
+                    </div>
+                  ))
+                )
+              )}
+
+              {quickRankingTab === 'historico' && (
+                allTimeRanking.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-center text-slate-400 text-[11px]">
+                    Sin registros históricos.
+                  </div>
+                ) : (
+                  allTimeRanking.map((user, idx) => (
+                    <div
+                      key={idx}
+                      className={`px-2 py-1 rounded-lg flex items-center justify-between text-xs border ${
+                        idx === 0
+                          ? 'bg-amber-50/70 border-amber-200/90'
+                          : idx === 1
+                          ? 'bg-slate-100/70 border-slate-200'
+                          : idx === 2
+                          ? 'bg-orange-50/70 border-orange-200/80'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 overflow-hidden">
+                        <span className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0 ? 'bg-amber-400 text-amber-950' : idx === 1 ? 'bg-slate-300 text-slate-800' : idx === 2 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate text-[10.5px]">
+                          {user.name} {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : ''}
+                        </span>
+                      </div>
+                      <span className={`px-1.5 py-0.5 font-black text-[9.5px] rounded-md border shrink-0 ${
+                        user.totalScore >= 0 ? 'bg-amber-100 text-amber-950 border-amber-300' : 'bg-red-50 text-red-700 border-red-300'
+                      }`}>
+                        ⭐ {user.totalScore}
+                      </span>
+                    </div>
+                  ))
+                )
+              )}
+            </div>
           </div>
         )}
 

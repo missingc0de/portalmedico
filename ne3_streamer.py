@@ -96,6 +96,8 @@ class OtoscopeStreamer:
         self.target_port = target_port
         self.running = False
         self.sock = None
+        self.bind_ip = "0.0.0.0"
+        self._rebind_requested = False
         self.latest_jpeg = None
         self.latest_angle = 0
         self.last_frame_time = 0
@@ -104,21 +106,43 @@ class OtoscopeStreamer:
         self.thread = None
         self.http_thread = None
 
+    def _get_otoscope_subnet_prefix(self):
+        parts = self.target_ip.split(".")
+        return ".".join(parts[:3]) + "." if len(parts) == 4 else "192.168.169."
+
     def _get_bind_ip(self):
+        subnet_prefix = self._get_otoscope_subnet_prefix()
+        # 1. Explicitly look for an interface already on the otoscope subnet (e.g. 192.168.169.x)
+        #    This works both when connected ONLY to otoscope Wi-Fi (no internet / no default gateway)
+        #    and when connected simultaneously to Ethernet + otoscope Wi-Fi.
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                ip = info[4][0]
+                if ip.startswith(subnet_prefix) and ip != self.target_ip:
+                    return ip
+        except Exception:
+            pass
+
+        # 2. Ask the OS routing table which local IP reaches target_ip
         try:
             s_test = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s_test.connect((self.target_ip, self.target_port))
             local_ip = s_test.getsockname()[0]
             s_test.close()
-            return local_ip
+            if local_ip and local_ip.startswith(subnet_prefix):
+                return local_ip
         except Exception:
-            return "0.0.0.0"
+            pass
+
+        # 3. Fallback to all interfaces so we never lock onto a wrong/stale Ethernet or internet Wi-Fi IP
+        return "0.0.0.0"
 
     def _send_init(self):
         try:
             self.sock.sendto(bytes([0xef, 0x00, 0x04, 0x00]), (self.target_ip, self.target_port))
+            return True
         except Exception:
-            pass
+            return False
 
     def _send_msgs(self, msgs):
         to_send = bytes.fromhex("02020001")
@@ -146,7 +170,8 @@ class OtoscopeStreamer:
     def get_status(self):
         return {
             "connected": self.is_connected(),
-            "angle": self.latest_angle
+            "angle": self.latest_angle,
+            "bind_ip": self.bind_ip
         }
 
     def start(self):
@@ -166,8 +191,12 @@ class OtoscopeStreamer:
                 pass
 
     def reconnect(self):
+        self._rebind_requested = True
         if self.sock:
-            self._send_init()
+            try:
+                self._send_init()
+            except Exception:
+                pass
 
     def start_http_server(self, port=8765):
         if self.http_thread and self.http_thread.is_alive():
@@ -319,29 +348,62 @@ class OtoscopeStreamer:
         self.http_thread = threading.Thread(target=_serve, daemon=True)
         self.http_thread.start()
 
+    def _create_socket(self, bind_ip):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # Prevent Windows WinError 10054 (WSAECONNRESET) on UDP sockets from killing recvfrom
+        if hasattr(socket, 'SIO_UDP_CONNRESET'):
+            try:
+                sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+            except Exception:
+                pass
+        try:
+            sock.bind((bind_ip, 36000))
+        except OSError:
+            sock.bind((bind_ip, 0))
+        sock.settimeout(0.05)
+        return sock
+
     def _run(self):
         while self.running:
             try:
+                self._rebind_requested = False
                 bind_ip = self._get_bind_ip()
-                self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                self.sock.bind((bind_ip, 36000))
-                self.sock.settimeout(0.025)
+                self.bind_ip = bind_ip
+                self.sock = self._create_socket(bind_ip)
                 self._send_null_pkt()
                 self._send_init()
 
                 current_frame = None
                 last_full_image = 0
                 last_msg = time.time()
+                last_init_sent = time.time()
+                last_iface_check = time.time()
                 last_request_more = time.time()
                 last_null_packet = time.time()
 
                 while self.running:
+                    if self._rebind_requested:
+                        break
+
                     try:
                         data, addr = self.sock.recvfrom(1500)
-                    except TimeoutError:
+                    except (TimeoutError, socket.timeout):
                         now = time.time()
+                        # Periodically check if the otoscope Wi-Fi interface appeared or changed IP
+                        # (e.g. user switched from internet Wi-Fi to otoscope Wi-Fi without Ethernet)
+                        if now - last_msg > 1.5 and now - last_iface_check > 1.5:
+                            last_iface_check = now
+                            detected_ip = self._get_bind_ip()
+                            if detected_ip != bind_ip:
+                                break
                         if now > last_msg + 0.5:
-                            self._send_init()
+                            if now - last_init_sent > 0.5:
+                                last_init_sent = now
+                                ok = self._send_init()
+                                if not ok:
+                                    # Socket bound to a stale/dead interface; force immediate rebind
+                                    break
                             current_frame = None
                             last_full_image = 0
                             continue
@@ -388,14 +450,15 @@ class OtoscopeStreamer:
                     except Exception:
                         pass
             except Exception:
-                time.sleep(1)
+                time.sleep(0.5)
             finally:
                 if self.sock:
                     try:
                         self.sock.close()
                     except Exception:
                         pass
-                time.sleep(1)
+                    self.sock = None
+                time.sleep(0.3)
 
 # Global singleton
 otoscope_service = OtoscopeStreamer()

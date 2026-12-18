@@ -1,6 +1,19 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { User } from '../types';
 import CertificadoMedicoForm from './CertificadoMedicoForm';
+
+const OrdenLaboratorioForm = lazy(() => import('./OrdenLaboratorioForm'));
+const OrdenImagenologiaForm = lazy(() => import('./OrdenImagenologiaForm'));
+const RecetaMedicaForm = lazy(() => import('./RecetaMedicaForm'));
+
+type DocWindowType = 'certificado' | 'laboratorio' | 'imagenes' | 'receta';
+
+const DOC_OPTIONS: Array<{ id: DocWindowType; label: string }> = [
+  { id: 'certificado', label: 'GENERAR CERTIFICADO MÉDICO' },
+  { id: 'laboratorio', label: 'SOLICITUD DE EXÁMENES DE LABORATORIO' },
+  { id: 'imagenes', label: 'SOLICITUD DE EXÁMENES DE IMÁGENES' },
+  { id: 'receta', label: 'GENERAR RECETA MÉDICA' },
+];
 
 const DEFAULT_WIDTH = 680;
 const DEFAULT_HEIGHT = 520;
@@ -18,6 +31,10 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
   onClose,
   loggedInUser,
 }) => {
+  const [activeDoc, setActiveDoc] = useState<DocWindowType>('certificado');
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [xOffset, setXOffset] = useState(0);
@@ -29,6 +46,18 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
   const dragStart = useRef({ x: 0, y: 0, width: 0, height: 0 });
   const moveStart = useRef({ x: 0, xOffset: 0 });
 
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    if (isMenuOpen) {
+      document.addEventListener('mousedown', handleOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isMenuOpen]);
+
   const handleResizeMouseDown = (e: React.MouseEvent) => {
     isDraggingRef.current = true;
     setIsDragging(true);
@@ -39,7 +68,7 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
   const handleTopBarMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest('button') || target.closest('a') || target.closest('input')) return;
+    if (target.closest('button') || target.closest('a') || target.closest('input') || target.closest('select')) return;
     isMovingRef.current = true;
     setIsMoving(true);
     moveStart.current = { x: e.clientX, xOffset };
@@ -65,6 +94,8 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
       setIsMoving(false);
     };
     if (isOpen) {
+      setActiveDoc('certificado');
+      setIsMenuOpen(false);
       setWidth(DEFAULT_WIDTH);
       setHeight(DEFAULT_HEIGHT);
       setXOffset(0);
@@ -78,6 +109,46 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const currentOption = DOC_OPTIONS.find((opt) => opt.id === activeDoc) || DOC_OPTIONS[0];
+
+  const renderHeaderIcon = (docType: DocWindowType, dark = false) => {
+    const cls = `w-4 h-4 shrink-0 ${dark ? 'text-sky-600' : 'text-white'}`;
+    if (docType === 'laboratorio') {
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55A1 1 0 0 0 5.611 22h12.778a1 1 0 0 0 .891-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2" />
+          <line x1="8.5" y1="2" x2="15.5" y2="2" />
+          <path d="M8.5 14h7" />
+        </svg>
+      );
+    }
+    if (docType === 'imagenes') {
+      return (
+        <span className={`text-[13px] font-black tracking-tighter leading-none select-none flex items-center justify-center font-sans shrink-0 ${dark ? 'text-sky-600' : 'text-white'}`}>
+          RX
+        </span>
+      );
+    }
+    if (docType === 'receta') {
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 2h8v3H8z" />
+          <path d="M9 5v3a2 2 0 0 1-2 2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1a2 2 0 0 1-2-2V5" />
+          <line x1="12" y1="12" x2="12" y2="16" />
+          <line x1="10" y1="14" x2="14" y2="14" />
+        </svg>
+      );
+    }
+    return (
+      <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+      </svg>
+    );
+  };
 
   return (
     <div
@@ -97,23 +168,62 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
         <div className="w-0 h-0 border-t-[10px] border-l-[10px] border-t-slate-400 border-l-slate-400 border-r-[10px] border-r-transparent border-b-[10px] border-b-transparent opacity-50" />
       </div>
 
-      {/* Barra de título */}
+      {/* Barra de título con menú desplegable para cambiar entre documentos */}
       <div
         onMouseDown={handleTopBarMouseDown}
-        className={`bg-gradient-to-r from-sky-600 to-sky-700 text-white border-b border-sky-800 flex items-center justify-between px-3.5 py-2.5 shrink-0 shadow-sm ${
+        className={`relative bg-gradient-to-r from-sky-600 to-sky-700 text-white border-b border-sky-800 flex items-center justify-between px-3.5 py-2 shrink-0 shadow-sm ${
           isMoving ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <svg className="w-4 h-4 text-white shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="16" y1="13" x2="8" y2="13" />
-            <line x1="16" y1="17" x2="8" y2="17" />
-          </svg>
-          <span className="text-sm font-bold tracking-tight text-white uppercase">
-            GENERAR CERTIFICADO MÉDICO
-          </span>
+        <div ref={menuRef} className="relative min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen((prev) => !prev)}
+            className="flex items-center gap-2 px-2 py-1 -ml-1 rounded-lg hover:bg-white/15 active:bg-white/20 transition-colors cursor-pointer"
+            title="Cambiar tipo de documento"
+          >
+            {renderHeaderIcon(activeDoc)}
+            <span className="text-sm font-bold tracking-tight text-white uppercase whitespace-nowrap">
+              {currentOption.label}
+            </span>
+            <svg
+              className={`w-4 h-4 text-white/90 shrink-0 transition-transform duration-150 ${isMenuOpen ? 'rotate-180' : ''}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+
+          {isMenuOpen && (
+            <div className="absolute left-0 top-full mt-1.5 w-max min-w-[340px] bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-fadeIn">
+              {DOC_OPTIONS.map((opt) => {
+                const isSelected = opt.id === activeDoc;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveDoc(opt.id);
+                      setIsMenuOpen(false);
+                    }}
+                    className={`w-full px-3.5 py-2 text-left text-xs font-bold uppercase tracking-tight flex items-center gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-sky-50 text-sky-700'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {renderHeaderIcon(opt.id, true)}
+                    <span className="whitespace-nowrap">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Botón cerrar */}
@@ -130,7 +240,20 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
 
       {/* Contenido Formulario */}
       <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-3">
-        <CertificadoMedicoForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
+        <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">Cargando formulario...</div>}>
+          {activeDoc === 'certificado' && (
+            <CertificadoMedicoForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
+          )}
+          {activeDoc === 'laboratorio' && (
+            <OrdenLaboratorioForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
+          )}
+          {activeDoc === 'imagenes' && (
+            <OrdenImagenologiaForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
+          )}
+          {activeDoc === 'receta' && (
+            <RecetaMedicaForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
+          )}
+        </Suspense>
       </div>
 
       {/* Overlay durante drag/move */}
