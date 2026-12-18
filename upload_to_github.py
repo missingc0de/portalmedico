@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.4'
-    version = '1.5.4'
+    tag = 'v1.5.5'
+    version = '1.5.5'
     
     release_id = None
     upload_url_base = None
