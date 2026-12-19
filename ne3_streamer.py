@@ -105,6 +105,40 @@ class OtoscopeStreamer:
         self.new_frame_event = threading.Event()
         self.thread = None
         self.http_thread = None
+        # Live AVIS clinical record sync bridge (Portal Médico -> Firefox Extension)
+        self.avis_lock = threading.Lock()
+        self.avis_state = {
+            "anamnesis": "",
+            "exploracion": "",
+            "actuacion": "",
+            "source": "",
+            "updatedAt": 0,
+            "seq": 0
+        }
+
+    def get_avis_state(self):
+        with self.avis_lock:
+            return dict(self.avis_state)
+
+    def update_avis_state(self, payload):
+        with self.avis_lock:
+            anamnesis = str(payload.get("anamnesis", ""))
+            exploracion = str(payload.get("exploracion", ""))
+            actuacion = str(payload.get("actuacion", ""))
+            source = str(payload.get("source", ""))
+            changed = (
+                anamnesis != self.avis_state["anamnesis"]
+                or exploracion != self.avis_state["exploracion"]
+                or actuacion != self.avis_state["actuacion"]
+            )
+            if changed or payload.get("force"):
+                self.avis_state["anamnesis"] = anamnesis
+                self.avis_state["exploracion"] = exploracion
+                self.avis_state["actuacion"] = actuacion
+                self.avis_state["source"] = source
+                self.avis_state["updatedAt"] = int(time.time() * 1000)
+                self.avis_state["seq"] += 1
+            return dict(self.avis_state)
 
     def _get_otoscope_subnet_prefix(self):
         parts = self.target_ip.split(".")
@@ -265,11 +299,40 @@ class OtoscopeStreamer:
                     self.end_headers()
                     self.wfile.write(status)
                     return
+                elif self.path.startswith('/api/avis-sync'):
+                    state = json.dumps(service_ref.get_avis_state()).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(state)))
+                    self.end_headers()
+                    self.wfile.write(state)
+                    return
                 else:
                     self.send_response(404)
                     self.end_headers()
 
             def do_POST(self):
+                if self.path.startswith('/api/avis-sync'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        updated = service_ref.update_avis_state(body)
+                        res = json.dumps({"success": True, "seq": updated["seq"], "updatedAt": updated["updatedAt"]}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
                 if self.path.startswith('/api/otoscopio/reconnect'):
                     service_ref.reconnect()
                     res = json.dumps({"success": True}).encode('utf-8')

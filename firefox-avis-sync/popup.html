@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Portal Médico → AVIS Sync</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 340px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      padding: 14px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #1e293b;
+      margin-bottom: 12px;
+    }
+    .header img { width: 28px; height: 28px; }
+    .header h1 { font-size: 14px; font-weight: 700; color: #f8fafc; }
+    .header p { font-size: 11px; color: #94a3b8; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .row + .row { margin-top: 8px; padding-top: 8px; border-top: 1px solid #334155; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pill.ok { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .pill.warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .patient-box {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #cbd5e1;
+      background: #0f172a;
+      padding: 6px 8px;
+      border-radius: 6px;
+      word-break: break-word;
+      white-space: pre-line;
+    }
+    label.toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    label.toggle small {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 400;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #0ea5e9;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .counts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .count-chip {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px;
+      text-align: center;
+    }
+    .count-chip .lbl { font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700; }
+    .count-chip .val { font-size: 12px; color: #38bdf8; font-weight: 700; margin-top: 2px; }
+    button {
+      width: 100%;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #0284c7, #059669);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .feedback {
+      margin-top: 8px;
+      font-size: 11px;
+      text-align: center;
+      color: #34d399;
+      min-height: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="icon.svg" alt="Logo" />
+    <div>
+      <h1>Portal Médico → AVIS</h1>
+      <p>Sincronización dinámica en tiempo real</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>Portal Médico (PC)</span>
+      <span id="bridgeStatus" class="pill warn"><span class="dot"></span>Buscando...</span>
+    </div>
+    <div class="row">
+      <span>Ficha AVIS abierta</span>
+      <span id="avisStatus" class="pill warn"><span class="dot"></span>No detectada</span>
+    </div>
+    <div id="patientBox" class="patient-box" style="display:none;"></div>
+  </div>
+
+  <div class="card">
+    <label class="toggle">
+      <span>
+        Sincronización automática
+        <small>Actualiza AVIS incluso minimizado</small>
+      </span>
+      <input type="checkbox" id="chkAutoSync" checked />
+    </label>
+    <div class="row">
+      <label class="toggle" style="width:100%;">
+        <span>
+          Permitir vaciar campos en AVIS
+          <small>Si se borra la ficha en Portal Médico</small>
+        </span>
+        <input type="checkbox" id="chkSyncEmpty" />
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:10.5px; color:#94a3b8; font-weight:700; text-transform:uppercase;">
+      Campos recibidos (solo 3 homólogos)
+    </div>
+    <div class="counts">
+      <div class="count-chip">
+        <div class="lbl">Anamnesis</div>
+        <div class="val" id="cntAnamnesis">0 car.</div>
+      </div>
+      <div class="count-chip">
+        <div class="lbl">Exploración</div>
+        <div class="val" id="cntExploracion">0 car.</div>
+      </div>
+      <div class="count-chip">
+        <div class="lbl">Actuación</div>
+        <div class="val" id="cntActuacion">0 car.</div>
+      </div>
+    </div>
+  </div>
+
+  <button id="btnForceSync">Sincronizar ahora</button>
+  <div id="feedback" class="feedback"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

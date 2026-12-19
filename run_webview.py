@@ -13,7 +13,7 @@ from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.5.5"
+APP_VERSION = "1.5.6"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():
@@ -1062,9 +1062,42 @@ def create_handler_class(dist_directory):
                 self.wfile.write(status)
                 return
 
+            elif self.path.startswith('/api/avis-sync'):
+                state = json.dumps(otoscope_service.get_avis_state()).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                self.send_header('Content-Length', str(len(state)))
+                self.end_headers()
+                self.wfile.write(state)
+                return
+
             super().do_GET()
 
         def do_POST(self):
+            if self.path.startswith('/api/avis-sync'):
+                try:
+                    content_len = int(self.headers.get('Content-Length', 0))
+                    post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                    body = json.loads(post_body.decode('utf-8'))
+                    updated = otoscope_service.update_avis_state(body)
+                    res = json.dumps({"success": True, "seq": updated["seq"], "updatedAt": updated["updatedAt"]}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(res)))
+                    self.end_headers()
+                    self.wfile.write(res)
+                except Exception as e:
+                    err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                    self.send_response(400)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
             if self.path.startswith('/api/otoscopio/reconnect'):
                 otoscope_service.reconnect()
                 res = json.dumps({"success": True}).encode('utf-8')

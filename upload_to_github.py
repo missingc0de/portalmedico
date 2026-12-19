@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.5'
-    version = '1.5.5'
+    tag = 'v1.5.6'
+    version = '1.5.6'
     
     release_id = None
     upload_url_base = None
@@ -52,11 +52,8 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Otoscopio Clínico HD (NE3):**\n"
-                "  - Corrección de conexión Wi-Fi: ahora funciona tanto conectado solo a la red del otoscopio (sin internet) como con cable Ethernet + Wi-Fi simultáneos, con detección y re-enlace automático.\n"
-                "  - Nuevas herramientas clínicas: etiqueta `OD / OI` + comparativa bilateral lado a lado, congelar fotograma (*Freeze*), anotaciones (zona, flecha, círculo, etiquetas seleccionables y borrables con `Supr`), cuadrantes timpánicos (`AS/AI/PS/PI`), auto-nivelación con giroscopio NE3, filtros clínicos (brillo, contraste, saturación y realce vascular), grabación de clip corto `.webm` con revisor cuadro por cuadro, zoom con pan + lupa 2.5x y generador rápido de descripción otoscópica.\n"
-                "- **Control Niño Sano 6 Años:** campos reorganizados verticalmente, Edad/Sexo y Antecedentes Generales smart con íconos y casillas *Niega* estilo Ingreso ECICEP, Encuesta Alimentaria smart, Sueño unificado y Examen Físico en formato Ingreso ECICEP.\n"
-                "- **Otras mejoras:** ranking mensual/histórico en Sudoku, nueva encuesta alimentaria en Preingreso/Ingreso ECICEP y selector desplegable unificado para Certificado Médico, Laboratorio, Imágenes y Receta Médica.\n"
+                "- **Sincronización dinámica en tiempo real con AVIS (Extensión de Firefox):**\n"
+                "  - Puente local integrado (`http://127.0.0.1:8765/api/avis-sync`) que transmite automáticamente **Anamnesis**, **Exploración** y **Actuación** desde cualquier ficha de Portal Médico hacia AVIS (`#cmbAnamnesis`, `#cmbExploracion`, `#cmbActuacion`), incluso con Firefox minimizado.\n"
                 f"- **Instalador WebView2 firmado ({tag}).**"
             ),
             'draft': False,

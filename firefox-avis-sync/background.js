@@ -1,0 +1,263 @@
+// Persistent Background Script for Firefox (MV2)
+// Runs continuously even when Firefox or the AVIS tab is minimized/in background.
+
+const BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-sync';
+const POLL_INTERVAL_MS = 400;
+
+let autoSync = true;
+let syncEmpty = false;
+let bridgeConnected = false;
+const portalWebTabs = new Set();
+let webSeqCounter = 0;
+let lastData = {
+  anamnesis: '',
+  exploracion: '',
+  actuacion: '',
+  source: '',
+  updatedAt: 0,
+  seq: 0,
+};
+let lastBroadcastSeq = -1;
+let lastSyncTime = 0;
+
+function isPortalConnected() {
+  return bridgeConnected || portalWebTabs.size > 0;
+}
+
+// Map<tabId, { title: string, url: string, lastSeen: number }>
+const avisTabs = new Map();
+
+// Restore persisted settings
+browser.storage.local.get(['autoSync', 'syncEmpty']).then((res) => {
+  if (typeof res.autoSync === 'boolean') autoSync = res.autoSync;
+  if (typeof res.syncEmpty === 'boolean') syncEmpty = res.syncEmpty;
+  updateBadge();
+}).catch(() => {});
+
+function updateBadge() {
+  try {
+    if (!autoSync) {
+      browser.browserAction.setBadgeText({ text: 'OFF' });
+      browser.browserAction.setBadgeBackgroundColor({ color: '#64748b' });
+      return;
+    }
+    if (!isPortalConnected()) {
+      browser.browserAction.setBadgeText({ text: '!' });
+      browser.browserAction.setBadgeBackgroundColor({ color: '#d97706' });
+      return;
+    }
+    if (avisTabs.size > 0) {
+      browser.browserAction.setBadgeText({ text: 'ON' });
+      browser.browserAction.setBadgeBackgroundColor({ color: '#10b981' });
+    } else {
+      browser.browserAction.setBadgeText({ text: '...' });
+      browser.browserAction.setBadgeBackgroundColor({ color: '#0284c7' });
+    }
+  } catch (_) {}
+}
+
+async function pushToAvisTabs(data, force = false) {
+  if (!data) return { syncedTabs: 0, updatedFields: 0 };
+
+  const targetTabIds = Array.from(avisTabs.keys());
+  let syncedTabs = 0;
+  let updatedFields = 0;
+
+  for (const tabId of targetTabIds) {
+    try {
+      // Verify tab still exists (works even if tab is minimized or in another window)
+      const tab = await browser.tabs.get(tabId);
+      if (!tab) {
+        avisTabs.delete(tabId);
+        continue;
+      }
+      avisTabs.set(tabId, {
+        title: tab.title || 'Historia Clínica AVIS',
+        url: tab.url || '',
+        lastSeen: Date.now(),
+      });
+
+      const resp = await browser.tabs.sendMessage(tabId, {
+        type: 'AVIS_APPLY_FIELDS',
+        payload: data,
+        syncEmpty,
+        force,
+      });
+
+      if (resp && resp.found) {
+        syncedTabs += 1;
+        updatedFields += resp.updatedCount || 0;
+        lastSyncTime = Date.now();
+      }
+    } catch (_) {
+      // Tab might have been navigated away or closed
+      avisTabs.delete(tabId);
+    }
+  }
+
+  // If no registered tabs yet and user clicked Force Sync, scan all open tabs
+  if (force && targetTabIds.length === 0) {
+    try {
+      const allTabs = await browser.tabs.query({});
+      for (const tab of allTabs) {
+        if (!tab.id || !tab.url || tab.url.startsWith('about:') || tab.url.startsWith('moz-extension:')) {
+          continue;
+        }
+        try {
+          const resp = await browser.tabs.sendMessage(tab.id, {
+            type: 'AVIS_APPLY_FIELDS',
+            payload: data,
+            syncEmpty,
+            force: true,
+          });
+          if (resp && resp.found) {
+            avisTabs.set(tab.id, {
+              title: tab.title || 'Historia Clínica AVIS',
+              url: tab.url || '',
+              lastSeen: Date.now(),
+            });
+            syncedTabs += 1;
+            updatedFields += resp.updatedCount || 0;
+            lastSyncTime = Date.now();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  updateBadge();
+  return { syncedTabs, updatedFields };
+}
+
+async function pollPortalMedico() {
+  try {
+    const resp = await fetch(BRIDGE_URL, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+
+    const wasDisconnected = !bridgeConnected;
+    bridgeConnected = true;
+    lastData = data;
+
+    if (wasDisconnected) {
+      updateBadge();
+    }
+
+    if (autoSync && typeof data.seq === 'number' && data.seq > 0 && data.seq !== lastBroadcastSeq) {
+      lastBroadcastSeq = data.seq;
+      await pushToAvisTabs(data, false);
+    }
+  } catch (_) {
+    if (bridgeConnected) {
+      bridgeConnected = false;
+      updateBadge();
+    }
+  }
+}
+
+setInterval(pollPortalMedico, POLL_INTERVAL_MS);
+pollPortalMedico();
+
+browser.tabs.onRemoved.addListener((tabId) => {
+  let changed = false;
+  if (avisTabs.delete(tabId)) changed = true;
+  if (portalWebTabs.delete(tabId)) changed = true;
+  if (changed) updateBadge();
+});
+
+browser.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || !msg.type) return;
+
+  if (msg.type === 'PORTAL_WEB_READY') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (tabId) {
+      portalWebTabs.add(tabId);
+      updateBadge();
+    }
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'PORTAL_WEB_UPDATE') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (tabId) portalWebTabs.add(tabId);
+    const p = msg.payload || {};
+    webSeqCounter += 1;
+    lastData = {
+      anamnesis: String(p.anamnesis || ''),
+      exploracion: String(p.exploracion || ''),
+      actuacion: String(p.actuacion || ''),
+      source: p.source || 'Portal Médico Web',
+      updatedAt: Date.now(),
+      seq: webSeqCounter,
+    };
+    updateBadge();
+    if (autoSync || msg.force) {
+      pushToAvisTabs(lastData, Boolean(msg.force));
+    }
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'AVIS_FRAME_READY') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (tabId) {
+      avisTabs.set(tabId, {
+        title: (sender.tab && sender.tab.title) || msg.title || 'Historia Clínica AVIS',
+        url: (sender.tab && sender.tab.url) || '',
+        lastSeen: Date.now(),
+      });
+      updateBadge();
+
+      // If autoSync is active and Portal Médico already has text, sync immediately into the newly opened AVIS ficha
+      if (autoSync && isPortalConnected() && lastData && lastData.seq > 0) {
+        const hasAnyText = Boolean(lastData.anamnesis || lastData.exploracion || lastData.actuacion);
+        if (hasAnyText) {
+          pushToAvisTabs(lastData, false);
+        }
+      }
+    }
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'GET_STATUS') {
+    const modeLabel = bridgeConnected && portalWebTabs.size > 0
+      ? 'Conectado (PC + Web)'
+      : bridgeConnected
+        ? 'Conectado (App PC)'
+        : portalWebTabs.size > 0
+          ? 'Conectado (Web)'
+          : 'Abre Portal Médico';
+    return Promise.resolve({
+      autoSync,
+      syncEmpty,
+      bridgeConnected: isPortalConnected(),
+      connectionLabel: modeLabel,
+      lastData,
+      lastSyncTime,
+      avisTabs: Array.from(avisTabs.entries()).map(([id, info]) => ({
+        id,
+        title: info.title,
+        url: info.url,
+      })),
+    });
+  }
+
+  if (msg.type === 'SET_OPTIONS') {
+    if (typeof msg.autoSync === 'boolean') autoSync = msg.autoSync;
+    if (typeof msg.syncEmpty === 'boolean') syncEmpty = msg.syncEmpty;
+    browser.storage.local.set({ autoSync, syncEmpty }).catch(() => {});
+    updateBadge();
+    if (autoSync && isPortalConnected() && lastData && lastData.seq > 0) {
+      pushToAvisTabs(lastData, false);
+    }
+    return Promise.resolve({ ok: true, autoSync, syncEmpty });
+  }
+
+  if (msg.type === 'FORCE_SYNC') {
+    const pulls = Array.from(portalWebTabs).map((tid) =>
+      browser.tabs.sendMessage(tid, { type: 'PORTAL_WEB_PULL' }).catch(() => {})
+    );
+    return Promise.all(pulls)
+      .then(() => pollPortalMedico())
+      .then(() => pushToAvisTabs(lastData, true));
+  }
+});

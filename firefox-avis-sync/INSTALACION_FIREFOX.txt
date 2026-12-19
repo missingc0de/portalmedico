@@ -1,0 +1,39 @@
+===================================================================
+  EXTENSIÓN FIREFOX: Portal Médico -> AVIS Sync (v1.0.0)
+===================================================================
+
+Esta extensión sincroniza automáticamente y en tiempo real los campos:
+  - Anamnesis   (#cmbAnamnesis)
+  - Exploración (#cmbExploracion)
+  - Actuación   (#cmbActuacion)
+desde cualquier ficha abierta en Portal Médico hacia la ficha activa
+(MEAP) de AVIS en Firefox, dejando intactos Motivo y Diagnósticos.
+Funciona incluso con Firefox o la pestaña de AVIS minimizada.
+
+-------------------------------------------------------------------
+CÓMO INSTALAR EN FIREFOX (MODO PRUEBA / INMEDIATO):
+-------------------------------------------------------------------
+1. Abre Firefox y escribe en la barra de direcciones:
+      about:debugging#/runtime/this-firefox
+2. Haz clic en el botón "Cargar complemento temporal..."
+   ("Load Temporary Add-on...").
+3. Selecciona el archivo:
+      firefox-avis-sync\manifest.json
+4. ¡Listo! Verás el ícono "Portal Médico -> AVIS" en la barra de Firefox.
+
+-------------------------------------------------------------------
+CÓMO INSTALAR DE FORMA PERMANENTE (SIN QUE SE BORRE AL CERRAR):
+-------------------------------------------------------------------
+- En Firefox Developer Edition / Firefox ESR / Firefox Nightly:
+  1. Abre about:config y cambia "xpinstall.signatures.required" a false.
+  2. Arrastra el archivo "portalmedico-avis-sync.xpi" dentro de Firefox
+     y acepta la instalación.
+- O bien, en Firefox estándar, puedes subir "portalmedico-avis-sync.xpi"
+  a https://addons.mozilla.org/developers/ (distribución "Unlisted /
+  Por cuenta propia") para recibir el .xpi firmado por Mozilla en ~2 min.
+
+-------------------------------------------------------------------
+REQUISITO:
+-------------------------------------------------------------------
+Portal Médico debe estar abierto en el mismo PC (la app WebView2 ya
+inicia el puente local automáticamente en http://127.0.0.1:8765).
