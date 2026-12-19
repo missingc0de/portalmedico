@@ -1,18 +1,27 @@
-// Real-time AVIS Sync Bridge (Portal Médico -> Local HTTP Bridge -> Firefox Extension)
-// Automatically detects the active clinical record's Anamnesis, Exploración, and Actuación
-// summary textareas across all fichas and streams changes to http://127.0.0.1:8765/api/avis-sync.
+// Real-time AVIS Sync Bridge (Portal Médico -> Local HTTP Bridge + Web CustomEvent -> Firefox Extension)
+// Injects an explicit "INICIAR SINCRONIZACIÓN CON AVIS" / "DETENER SINCRONIZACIÓN" button
+// directly above the "MAYÚSCULAS" checkbox inside "Resumen Ficha Clínica" across all clinical forms.
+// Sync ONLY runs while explicitly active, and stops automatically on leaving/switching ficha or closing app.
 
 export interface AvisSyncPayload {
+  active: boolean;
   anamnesis: string;
   exploracion: string;
   actuacion: string;
   source: string;
+  force?: boolean;
 }
 
 const ENDPOINTS = [
   'http://127.0.0.1:8765/api/avis-sync',
   '/api/avis-sync',
 ];
+
+const BTN_WRAPPER_ID = 'pm-avis-sync-control-wrapper';
+
+let isSyncActive = false;
+let lastSentSerialized = '';
+let getSourceFn: (() => string) | undefined;
 
 function normalizeLabel(text: string): string {
   return (text || '')
@@ -38,7 +47,6 @@ function findSummaryTextareas(): {
     actuacion: null,
   };
 
-  // 1. Direct ID lookup (used by some fichas)
   const byId = {
     anamnesis: document.getElementById('anamnesisText') as HTMLTextAreaElement | null,
     exploracion: document.getElementById('exploracionText') as HTMLTextAreaElement | null,
@@ -52,7 +60,6 @@ function findSummaryTextareas(): {
     return result;
   }
 
-  // 2. Universal label-based lookup for the right-hand summary panel across all 30+ fichas
   const labels = Array.from(document.querySelectorAll('label'));
   const targetMap: Record<string, keyof typeof result> = {
     ANAMNESIS: 'anamnesis',
@@ -65,7 +72,6 @@ function findSummaryTextareas(): {
     const key = targetMap[norm];
     if (!key) continue;
 
-    // Look for the paired textarea inside the label's container (1 or 2 levels up)
     let container: HTMLElement | null = label.parentElement;
     let candidate: HTMLTextAreaElement | null = null;
     for (let depth = 0; depth < 3 && container; depth++) {
@@ -79,7 +85,6 @@ function findSummaryTextareas(): {
 
     if (!candidate) continue;
 
-    // Prefer summary textareas (outside <form> or styled with font-mono)
     const isSummaryStyle = candidate.className.includes('font-mono') || !candidate.closest('form');
     if (!result[key] || isSummaryStyle) {
       result[key] = candidate;
@@ -89,7 +94,16 @@ function findSummaryTextareas(): {
   return result;
 }
 
-async function postAvisSync(payload: AvisSyncPayload): Promise<void> {
+async function postAvisSync(payload: AvisSyncPayload, useKeepalive = false): Promise<void> {
+  // 1. Update DOM dataset + emit CustomEvent for Firefox Extension Web Reader (works in browser Web version)
+  try {
+    document.documentElement.dataset.avisSyncActive = payload.active ? 'true' : 'false';
+    window.dispatchEvent(new CustomEvent('portalmedico-avis-sync', { detail: payload }));
+  } catch {
+    // ignore
+  }
+
+  // 2. Post to local Python bridge (works in WebView2 PC desktop app)
   const body = JSON.stringify(payload);
   for (const url of ENDPOINTS) {
     try {
@@ -97,60 +111,175 @@ async function postAvisSync(payload: AvisSyncPayload): Promise<void> {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
+        keepalive: useKeepalive,
       });
       if (res.ok) return;
     } catch {
-      // Try fallback endpoint
+      // Try next endpoint
     }
   }
 }
 
+function updateInjectedButtonUI(): void {
+  const wrapper = document.getElementById(BTN_WRAPPER_ID);
+  if (!wrapper) return;
+  const btn = wrapper.querySelector('button');
+  if (!btn) return;
+
+  if (isSyncActive) {
+    btn.className =
+      'w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer bg-rose-600 hover:bg-rose-700 text-white border border-rose-500';
+    btn.innerHTML =
+      '<span style="width:8px;height:8px;border-radius:9999px;background:#4ade80;display:inline-block;box-shadow:0 0 6px #4ade80;"></span>' +
+      '<span>DETENER SINCRONIZACIÓN AVIS</span>';
+    btn.title = 'Sincronizando en tiempo real con AVIS. Haz clic para detener.';
+  } else {
+    btn.className =
+      'w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer bg-gradient-to-r from-sky-600 to-emerald-600 hover:from-sky-500 hover:to-emerald-500 text-white border border-sky-500/40';
+    btn.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>' +
+      '<span>INICIAR SINCRONIZACIÓN CON AVIS</span>';
+    btn.title = 'Comienza a enviar Anamnesis, Exploración y Actuación en tiempo real a AVIS (Firefox).';
+  }
+}
+
+function pushCurrentFields(force = false): void {
+  if (!isSyncActive) return;
+  const { anamnesis, exploracion, actuacion } = findSummaryTextareas();
+  if (!anamnesis && !exploracion && !actuacion) {
+    // Summary panel unmounted (user left the ficha) -> stop automatically
+    stopAvisSync();
+    return;
+  }
+
+  const payload: AvisSyncPayload = {
+    active: true,
+    anamnesis: anamnesis?.value ?? '',
+    exploracion: exploracion?.value ?? '',
+    actuacion: actuacion?.value ?? '',
+    source: getSourceFn ? getSourceFn() : document.title || 'Portal Médico',
+    force,
+  };
+
+  const serialized = `${payload.anamnesis}\u0000${payload.exploracion}\u0000${payload.actuacion}`;
+  if (!force && serialized === lastSentSerialized) return;
+  lastSentSerialized = serialized;
+
+  void postAvisSync(payload, false);
+}
+
+export function startAvisSyncNow(): void {
+  isSyncActive = true;
+  lastSentSerialized = '';
+  updateInjectedButtonUI();
+  pushCurrentFields(true);
+}
+
+export function stopAvisSync(useKeepalive = false): void {
+  const wasActive = isSyncActive;
+  isSyncActive = false;
+  lastSentSerialized = '';
+  updateInjectedButtonUI();
+  if (wasActive || document.documentElement.dataset.avisSyncActive === 'true') {
+    void postAvisSync(
+      {
+        active: false,
+        anamnesis: '',
+        exploracion: '',
+        actuacion: '',
+        source: '',
+      },
+      useKeepalive
+    );
+  }
+}
+
+export function isAvisSyncRunning(): boolean {
+  return isSyncActive;
+}
+
+// Find the MAYÚSCULAS checkbox container inside "Resumen Ficha Clínica" and inject our Start/Stop button right above it
+function ensureSyncButtonMounted(): void {
+  if (document.getElementById(BTN_WRAPPER_ID)) {
+    updateInjectedButtonUI();
+    return;
+  }
+
+  const { anamnesis, exploracion, actuacion } = findSummaryTextareas();
+  if (!anamnesis && !exploracion && !actuacion) return;
+
+  // Locate the MAYÚSCULAS label inside the summary column
+  const labels = Array.from(document.querySelectorAll('label'));
+  let mayusContainer: HTMLElement | null = null;
+  for (const lbl of labels) {
+    const txt = normalizeLabel(lbl.textContent || '');
+    if (txt === 'MAYUSCULAS' && lbl.querySelector('input[type="checkbox"]')) {
+      mayusContainer = lbl.parentElement;
+      break;
+    }
+  }
+
+  if (!mayusContainer || !mayusContainer.parentElement) return;
+
+  const wrapper = document.createElement('div');
+  wrapper.id = BTN_WRAPPER_ID;
+  wrapper.className = 'mb-2 flex-shrink-0 w-full';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    if (isSyncActive) {
+      stopAvisSync();
+    } else {
+      startAvisSyncNow();
+    }
+  });
+
+  wrapper.appendChild(btn);
+  mayusContainer.parentElement.insertBefore(wrapper, mayusContainer);
+  updateInjectedButtonUI();
+}
+
 export function startAvisSyncObserver(getSourceName?: () => string): () => void {
-  let lastSerialized = '';
+  getSourceFn = getSourceName;
+  document.documentElement.dataset.avisSyncActive = 'false';
+
   let debounceTimer: number | null = null;
   let stopped = false;
 
-  const checkAndSync = () => {
+  const tick = () => {
     if (stopped) return;
-    const { anamnesis, exploracion, actuacion } = findSummaryTextareas();
-
-    // Only sync when a clinical ficha with at least one summary textarea is currently open
-    if (!anamnesis && !exploracion && !actuacion) return;
-
-    const payload: AvisSyncPayload = {
-      anamnesis: anamnesis?.value ?? '',
-      exploracion: exploracion?.value ?? '',
-      actuacion: actuacion?.value ?? '',
-      source: getSourceName ? getSourceName() : document.title || 'Portal Médico',
-    };
-
-    const serialized = `${payload.anamnesis}\u0000${payload.exploracion}\u0000${payload.actuacion}`;
-    if (serialized === lastSerialized) return;
-    lastSerialized = serialized;
-
-    if (debounceTimer !== null) {
-      window.clearTimeout(debounceTimer);
+    ensureSyncButtonMounted();
+    if (isSyncActive) {
+      pushCurrentFields(false);
     }
-    debounceTimer = window.setTimeout(() => {
-      if (!stopped) {
-        void postAvisSync(payload);
-      }
-    }, 180);
   };
 
-  // Poll lightly so React-driven programmatic updates to summary textareas are caught immediately
-  const intervalId = window.setInterval(checkAndSync, 350);
+  const intervalId = window.setInterval(tick, 350);
 
-  // Also react immediately to direct typing in the summary textareas
-  const handleInput = () => checkAndSync();
+  const handleInput = () => {
+    if (!isSyncActive || stopped) return;
+    if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(() => {
+      if (!stopped && isSyncActive) pushCurrentFields(false);
+    }, 150);
+  };
+
+  const handleUnload = () => {
+    stopAvisSync(true);
+  };
+
   document.addEventListener('input', handleInput, true);
+  window.addEventListener('beforeunload', handleUnload);
+  window.addEventListener('pagehide', handleUnload);
 
   return () => {
     stopped = true;
     window.clearInterval(intervalId);
     document.removeEventListener('input', handleInput, true);
-    if (debounceTimer !== null) {
-      window.clearTimeout(debounceTimer);
-    }
+    window.removeEventListener('beforeunload', handleUnload);
+    window.removeEventListener('pagehide', handleUnload);
+    if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+    stopAvisSync(true);
   };
 }

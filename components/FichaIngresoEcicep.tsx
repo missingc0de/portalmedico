@@ -18,6 +18,7 @@ import SmartAntecedentesTextarea from './SmartAntecedentesTextarea';
 import SmartAtencionVigenteInput, { SmartAtencionOption, stripStatusBracket } from './SmartAtencionVigenteInput';
 import BorgScaleModal from './BorgScaleModal';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
+import { EcicepTabsBar, useEcicepTabs } from './EcicepTabsBar';
 import SmartDietaTextarea from './SmartDietaTextarea';
 import PautaAlimentariaSelector from './PautaAlimentariaSelector';
 import { patientStore, PatientRecord } from '../services/patientStore';
@@ -913,7 +914,8 @@ interface FichaIngresoEcicepProps {
 }
 
 export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackToMenu, loggedInUser, actionsRef, fechaIngresoProp, onFechaIngresoChange, patientData }) => {
-  const [formData, setFormData] = useFormLocalStorage<FichaIngresoEcicepFormData>('local_FichaIngresoEcicep', initialFormData);
+  const ecicepTabs = useEcicepTabs('local_FichaIngresoEcicep', 'Ingreso ECICEP');
+  const [formData, setFormData] = useFormLocalStorage<FichaIngresoEcicepFormData>(ecicepTabs.activeStorageKey, initialFormData);
   const [status, setStatus] = useState<FormStatus>(FormStatus.TextGenerated);
   const [anamnesisText, setAnamnesisText] = useState<string>('');
   const [exploracionText, setExploracionText] = useState<string>('');
@@ -2242,6 +2244,15 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
                 <form onSubmit={(e) => e.preventDefault()} className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-4 pb-16">
 
 
+
+                <EcicepTabsBar
+                  tabs={ecicepTabs.tabs}
+                  activeTabId={ecicepTabs.activeTabId}
+                  onSelect={ecicepTabs.selectTab}
+                  onAdd={ecicepTabs.addTab}
+                  onRename={ecicepTabs.renameTab}
+                  onClose={ecicepTabs.closeTab}
+                />
 
                 <section id="sec-identificacion" className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                   <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Identificación</h3>

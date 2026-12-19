@@ -108,6 +108,7 @@ class OtoscopeStreamer:
         # Live AVIS clinical record sync bridge (Portal Médico -> Firefox Extension)
         self.avis_lock = threading.Lock()
         self.avis_state = {
+            "active": False,
             "anamnesis": "",
             "exploracion": "",
             "actuacion": "",
@@ -122,15 +123,24 @@ class OtoscopeStreamer:
 
     def update_avis_state(self, payload):
         with self.avis_lock:
+            active = bool(payload.get("active", False))
+            if not active:
+                self.avis_state["active"] = False
+                self.avis_state["updatedAt"] = int(time.time() * 1000)
+                return dict(self.avis_state)
+
             anamnesis = str(payload.get("anamnesis", ""))
             exploracion = str(payload.get("exploracion", ""))
             actuacion = str(payload.get("actuacion", ""))
             source = str(payload.get("source", ""))
+            was_inactive = not self.avis_state.get("active", False)
             changed = (
-                anamnesis != self.avis_state["anamnesis"]
+                was_inactive
+                or anamnesis != self.avis_state["anamnesis"]
                 or exploracion != self.avis_state["exploracion"]
                 or actuacion != self.avis_state["actuacion"]
             )
+            self.avis_state["active"] = True
             if changed or payload.get("force"):
                 self.avis_state["anamnesis"] = anamnesis
                 self.avis_state["exploracion"] = exploracion

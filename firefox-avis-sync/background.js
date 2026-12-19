@@ -7,9 +7,11 @@ const POLL_INTERVAL_MS = 400;
 let autoSync = true;
 let syncEmpty = false;
 let bridgeConnected = false;
+let syncActiveFromPortal = false;
 const portalWebTabs = new Set();
 let webSeqCounter = 0;
 let lastData = {
+  active: false,
   anamnesis: '',
   exploracion: '',
   actuacion: '',
@@ -46,9 +48,12 @@ function updateBadge() {
       browser.browserAction.setBadgeBackgroundColor({ color: '#d97706' });
       return;
     }
-    if (avisTabs.size > 0) {
+    if (avisTabs.size > 0 && syncActiveFromPortal) {
       browser.browserAction.setBadgeText({ text: 'ON' });
       browser.browserAction.setBadgeBackgroundColor({ color: '#10b981' });
+    } else if (avisTabs.size > 0) {
+      browser.browserAction.setBadgeText({ text: 'RDY' });
+      browser.browserAction.setBadgeBackgroundColor({ color: '#0284c7' });
     } else {
       browser.browserAction.setBadgeText({ text: '...' });
       browser.browserAction.setBadgeBackgroundColor({ color: '#0284c7' });
@@ -136,14 +141,23 @@ async function pollPortalMedico() {
     const data = await resp.json();
 
     const wasDisconnected = !bridgeConnected;
+    const prevActive = syncActiveFromPortal;
     bridgeConnected = true;
-    lastData = data;
 
-    if (wasDisconnected) {
+    // Only update syncActiveFromPortal from bridge if no web tab is actively driving it, or bridge is active
+    if (Boolean(data.active) || portalWebTabs.size === 0) {
+      syncActiveFromPortal = Boolean(data.active);
+    }
+
+    if (Boolean(data.active)) {
+      lastData = data;
+    }
+
+    if (wasDisconnected || prevActive !== syncActiveFromPortal) {
       updateBadge();
     }
 
-    if (autoSync && typeof data.seq === 'number' && data.seq > 0 && data.seq !== lastBroadcastSeq) {
+    if (autoSync && Boolean(data.active) && typeof data.seq === 'number' && data.seq > 0 && data.seq !== lastBroadcastSeq) {
       lastBroadcastSeq = data.seq;
       await pushToAvisTabs(data, false);
     }
@@ -181,8 +195,14 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     const tabId = sender && sender.tab && sender.tab.id;
     if (tabId) portalWebTabs.add(tabId);
     const p = msg.payload || {};
+    syncActiveFromPortal = Boolean(p.active);
+    if (!syncActiveFromPortal) {
+      updateBadge();
+      return Promise.resolve({ ok: true });
+    }
     webSeqCounter += 1;
     lastData = {
+      active: true,
       anamnesis: String(p.anamnesis || ''),
       exploracion: String(p.exploracion || ''),
       actuacion: String(p.actuacion || ''),
@@ -207,8 +227,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       });
       updateBadge();
 
-      // If autoSync is active and Portal Médico already has text, sync immediately into the newly opened AVIS ficha
-      if (autoSync && isPortalConnected() && lastData && lastData.seq > 0) {
+      // Only push immediately if the doctor already clicked "INICIAR SINCRONIZACIÓN CON AVIS"
+      if (autoSync && syncActiveFromPortal && isPortalConnected() && lastData && lastData.seq > 0) {
         const hasAnyText = Boolean(lastData.anamnesis || lastData.exploracion || lastData.actuacion);
         if (hasAnyText) {
           pushToAvisTabs(lastData, false);
@@ -219,16 +239,17 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
 
   if (msg.type === 'GET_STATUS') {
-    const modeLabel = bridgeConnected && portalWebTabs.size > 0
-      ? 'Conectado (PC + Web)'
-      : bridgeConnected
-        ? 'Conectado (App PC)'
-        : portalWebTabs.size > 0
-          ? 'Conectado (Web)'
-          : 'Abre Portal Médico';
+    let modeLabel = 'Abre Portal Médico';
+    if (isPortalConnected()) {
+      const origin = bridgeConnected && portalWebTabs.size > 0
+        ? 'PC + Web'
+        : bridgeConnected ? 'App PC' : 'Web';
+      modeLabel = syncActiveFromPortal ? `Sincronizando (${origin})` : `Listo (${origin})`;
+    }
     return Promise.resolve({
       autoSync,
       syncEmpty,
+      syncActiveFromPortal,
       bridgeConnected: isPortalConnected(),
       connectionLabel: modeLabel,
       lastData,

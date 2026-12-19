@@ -516,6 +516,7 @@ const calculateIMC = (pesoStr: string, tallaStr: string): string => {
 
 import { canUseAI } from '../utils/aiRestrictions';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
+import { EcicepTabsBar, useEcicepTabs } from './EcicepTabsBar';
 
 const processFile = async (
   file: File,
@@ -655,7 +656,8 @@ export const FichaControlEcicepNuevo: React.FC<FichaControlEcicepNuevoProps> = (
   fechaControlProp,
   onFechaControlChange,
 }) => {
-  const [formData, setFormData] = useFormLocalStorage<FichaControlEcicepFormData>('local_FichaControlEcicepNuevo', initialFormData);
+  const ecicepTabs = useEcicepTabs('local_FichaControlEcicepNuevo', 'Control ECICEP');
+  const [formData, setFormData] = useFormLocalStorage<FichaControlEcicepFormData>(ecicepTabs.activeStorageKey, initialFormData);
   const [status, setStatus] = useState<FormStatus>(FormStatus.Idle);
   const [anamnesisText, setAnamnesisText] = useState<string>('');
   const [exploracionText, setExploracionText] = useState<string>('');
@@ -1387,6 +1389,15 @@ export const FichaControlEcicepNuevo: React.FC<FichaControlEcicepNuevoProps> = (
           <div className="lg:col-span-8 h-auto lg:h-full lg:overflow-y-auto pr-1 custom-scrollbar flex flex-col gap-4">
               <form onSubmit={(e) => e.preventDefault()} className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-4 pb-16">
                   
+                <EcicepTabsBar
+                  tabs={ecicepTabs.tabs}
+                  activeTabId={ecicepTabs.activeTabId}
+                  onSelect={ecicepTabs.selectTab}
+                  onAdd={ecicepTabs.addTab}
+                  onRename={ecicepTabs.renameTab}
+                  onClose={ecicepTabs.closeTab}
+                />
+
                 <section id="sec-identificacion" className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                   <h3 className="text-lg font-semibold mb-1 text-sky-700 border-b border-sky-200 pb-1">Identificación</h3>
 

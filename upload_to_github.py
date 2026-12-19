@@ -31,8 +31,8 @@ def main():
     }
 
     repo = 'missingc0de/portalmedico'
-    tag = 'v1.5.6'
-    version = '1.5.6'
+    tag = 'v1.5.7'
+    version = '1.5.7'
     
     release_id = None
     upload_url_base = None
@@ -52,8 +52,11 @@ def main():
             'name': f'Portal Médico {tag}',
             'body': (
                 f"### Novedades {tag}:\n"
-                "- **Sincronización dinámica en tiempo real con AVIS (Extensión de Firefox):**\n"
-                "  - Puente local integrado (`http://127.0.0.1:8765/api/avis-sync`) que transmite automáticamente **Anamnesis**, **Exploración** y **Actuación** desde cualquier ficha de Portal Médico hacia AVIS (`#cmbAnamnesis`, `#cmbExploracion`, `#cmbActuacion`), incluso con Firefox minimizado.\n"
+                "- **Control manual de sincronización con AVIS (PC y Web):**\n"
+                "  - Botón **INICIAR SINCRONIZACIÓN CON AVIS** / **DETENER SINCRONIZACIÓN AVIS** encima de *MAYÚSCULAS* en Resumen Ficha Clínica de todas las fichas.\n"
+                "  - Detención automática al salir de la ficha, cambiar de ficha, cambiar de pestaña ECICEP o cerrar la app.\n"
+                "- **Múltiples pestañas en Ingreso ECICEP y Control ECICEP:**\n"
+                "  - Barra de pestañas independientes encima de *Identificación* (`Ingreso ECICEP #1`, `Control ECICEP #1`, ...) con renombrado libre y persistencia independiente.\n"
                 f"- **Instalador WebView2 firmado ({tag}).**"
             ),
             'draft': False,

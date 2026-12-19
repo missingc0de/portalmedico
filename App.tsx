@@ -25,7 +25,7 @@ import { App as CapApp } from '@capacitor/app';
 import { initNotificationChannels, requestNotificationPermission, showChatMessageNotification, showUserConnectNotification, isPhoneDevice } from './services/notificationService';
 import { soundService } from './services/soundService';
 import { listenAndConsumePcTransfers } from './services/pcTransferService';
-import { startAvisSyncObserver } from './services/avisSyncService';
+import { startAvisSyncObserver, stopAvisSync } from './services/avisSyncService';
 
 // Lazy-loaded clinical forms, tools & auxiliary windows (loaded on demand to keep initial startup fast & light)
 const ConstanciaAtencionForm = lazy(() => import('./components/ConstanciaAtencionForm'));
@@ -750,7 +750,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.6';
+  const APP_VERSION = '1.5.7';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -926,6 +926,9 @@ const App: React.FC = () => {
   // Real-time AVIS sync bridge (streams Anamnesis, Exploración, Actuación to local bridge for Firefox extension)
   const avisSyncViewRef = useRef<View>(currentView);
   useEffect(() => {
+    if (avisSyncViewRef.current !== currentView) {
+      stopAvisSync();
+    }
     avisSyncViewRef.current = currentView;
   }, [currentView]);
 
