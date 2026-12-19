@@ -13,7 +13,7 @@ from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.5.7"
+APP_VERSION = "1.5.8"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():

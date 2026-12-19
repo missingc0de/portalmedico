@@ -32,6 +32,7 @@
           anamnesis: String(detail.anamnesis || ''),
           exploracion: String(detail.exploracion || ''),
           actuacion: String(detail.actuacion || ''),
+          parametros: (detail.parametros && typeof detail.parametros === 'object') ? detail.parametros : {},
           source: detail.source || 'Portal Médico Web',
         },
         force: Boolean(detail.force),

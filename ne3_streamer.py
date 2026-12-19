@@ -112,6 +112,7 @@ class OtoscopeStreamer:
             "anamnesis": "",
             "exploracion": "",
             "actuacion": "",
+            "parametros": {},
             "source": "",
             "updatedAt": 0,
             "seq": 0
@@ -132,6 +133,7 @@ class OtoscopeStreamer:
             anamnesis = str(payload.get("anamnesis", ""))
             exploracion = str(payload.get("exploracion", ""))
             actuacion = str(payload.get("actuacion", ""))
+            parametros = payload.get("parametros") if isinstance(payload.get("parametros"), dict) else {}
             source = str(payload.get("source", ""))
             was_inactive = not self.avis_state.get("active", False)
             changed = (
@@ -139,12 +141,14 @@ class OtoscopeStreamer:
                 or anamnesis != self.avis_state["anamnesis"]
                 or exploracion != self.avis_state["exploracion"]
                 or actuacion != self.avis_state["actuacion"]
+                or parametros != self.avis_state.get("parametros", {})
             )
             self.avis_state["active"] = True
             if changed or payload.get("force"):
                 self.avis_state["anamnesis"] = anamnesis
                 self.avis_state["exploracion"] = exploracion
                 self.avis_state["actuacion"] = actuacion
+                self.avis_state["parametros"] = parametros
                 self.avis_state["source"] = source
                 self.avis_state["updatedAt"] = int(time.time() * 1000)
                 self.avis_state["seq"] += 1

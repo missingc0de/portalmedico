@@ -11,7 +11,11 @@ const feedbackEl = document.getElementById('feedback');
 
 function setPill(el, ok, text) {
   el.className = 'pill ' + (ok ? 'ok' : 'warn');
-  el.innerHTML = `<span class="dot"></span>${text}`;
+  el.textContent = '';
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  el.appendChild(dot);
+  el.appendChild(document.createTextNode(text));
 }
 
 async function refreshStatus() {

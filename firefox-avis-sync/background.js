@@ -15,6 +15,7 @@ let lastData = {
   anamnesis: '',
   exploracion: '',
   actuacion: '',
+  parametros: {},
   source: '',
   updatedAt: 0,
   seq: 0,
@@ -206,6 +207,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       anamnesis: String(p.anamnesis || ''),
       exploracion: String(p.exploracion || ''),
       actuacion: String(p.actuacion || ''),
+      parametros: (p.parametros && typeof p.parametros === 'object') ? p.parametros : {},
       source: p.source || 'Portal Médico Web',
       updatedAt: Date.now(),
       seq: webSeqCounter,
@@ -229,7 +231,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 
       // Only push immediately if the doctor already clicked "INICIAR SINCRONIZACIÓN CON AVIS"
       if (autoSync && syncActiveFromPortal && isPortalConnected() && lastData && lastData.seq > 0) {
-        const hasAnyText = Boolean(lastData.anamnesis || lastData.exploracion || lastData.actuacion);
+        const hasParams = lastData.parametros && Object.keys(lastData.parametros).length > 0;
+        const hasAnyText = Boolean(lastData.anamnesis || lastData.exploracion || lastData.actuacion || hasParams);
         if (hasAnyText) {
           pushToAvisTabs(lastData, false);
         }

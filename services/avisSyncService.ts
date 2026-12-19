@@ -3,11 +3,23 @@
 // directly above the "MAYÚSCULAS" checkbox inside "Resumen Ficha Clínica" across all clinical forms.
 // Sync ONLY runs while explicitly active, and stops automatically on leaving/switching ficha or closing app.
 
+export interface AvisClinicalParams {
+  peso?: string;
+  talla?: string;
+  pas?: string;
+  pad?: string;
+  fc?: string;
+  cc?: string;
+  temp?: string;
+  satO2?: string;
+}
+
 export interface AvisSyncPayload {
   active: boolean;
   anamnesis: string;
   exploracion: string;
   actuacion: string;
+  parametros?: AvisClinicalParams;
   source: string;
   force?: boolean;
 }
@@ -94,6 +106,61 @@ function findSummaryTextareas(): {
   return result;
 }
 
+function getInputValByIdsOrNames(candidates: string[]): string {
+  for (const key of candidates) {
+    const byId = document.getElementById(key) as HTMLInputElement | null;
+    if (byId && byId.tagName === 'INPUT' && byId.value.trim()) {
+      return byId.value.trim();
+    }
+    const byName = document.querySelector(`input[name="${key}"]`) as HTMLInputElement | null;
+    if (byName && byName.value.trim()) {
+      return byName.value.trim();
+    }
+  }
+  return '';
+}
+
+function cleanNum(raw: string, min: number, max: number): string {
+  if (!raw) return '';
+  const m = raw.replace(',', '.').match(/\d+(\.\d+)?/);
+  if (!m) return '';
+  const num = parseFloat(m[0]);
+  if (Number.isNaN(num) || num < min || num > max) return '';
+  return m[0];
+}
+
+function parseBloodPressure(raw: string): { pas: string; pad: string } {
+  if (!raw || !raw.includes('/')) return { pas: '', pad: '' };
+  const parts = raw.split('/');
+  if (parts.length < 2) return { pas: '', pad: '' };
+  const pas = cleanNum(parts[0], 40, 300);
+  const pad = cleanNum(parts[1], 20, 200);
+  if (!pas || !pad) return { pas: '', pad: '' };
+  return { pas, pad };
+}
+
+function extractClinicalParams(): AvisClinicalParams {
+  const peso = cleanNum(getInputValByIdsOrNames(['peso', 'efPeso', 'pesoActual']), 0.5, 499);
+  const talla = cleanNum(getInputValByIdsOrNames(['talla', 'efTalla']), 30, 250);
+  const paRaw = getInputValByIdsOrNames(['pa', 'efPa', 'presionArterial']);
+  const { pas, pad } = parseBloodPressure(paRaw);
+  const fc = cleanNum(getInputValByIdsOrNames(['fc', 'efFc', 'cardiovascularFc']), 30, 250);
+  const cc = cleanNum(getInputValByIdsOrNames(['cc', 'efCc', 'circunferenciaCintura', 'cintura']), 20, 250);
+  const temp = cleanNum(getInputValByIdsOrNames(['temp', 'temperatura', 'efTemp', 'tAxilar']), 33, 43);
+  const satO2 = cleanNum(getInputValByIdsOrNames(['satO2', 'sato2', 'saturacion', 'spo2', 'efSatO2']), 50, 100);
+
+  const params: AvisClinicalParams = {};
+  if (peso) params.peso = peso;
+  if (talla) params.talla = talla;
+  if (pas) params.pas = pas;
+  if (pad) params.pad = pad;
+  if (fc) params.fc = fc;
+  if (cc) params.cc = cc;
+  if (temp) params.temp = temp;
+  if (satO2) params.satO2 = satO2;
+  return params;
+}
+
 async function postAvisSync(payload: AvisSyncPayload, useKeepalive = false): Promise<void> {
   // 1. Update DOM dataset + emit CustomEvent for Firefox Extension Web Reader (works in browser Web version)
   try {
@@ -152,16 +219,18 @@ function pushCurrentFields(force = false): void {
     return;
   }
 
+  const parametros = extractClinicalParams();
   const payload: AvisSyncPayload = {
     active: true,
     anamnesis: anamnesis?.value ?? '',
     exploracion: exploracion?.value ?? '',
     actuacion: actuacion?.value ?? '',
+    parametros,
     source: getSourceFn ? getSourceFn() : document.title || 'Portal Médico',
     force,
   };
 
-  const serialized = `${payload.anamnesis}\u0000${payload.exploracion}\u0000${payload.actuacion}`;
+  const serialized = `${payload.anamnesis}\u0000${payload.exploracion}\u0000${payload.actuacion}\u0000${JSON.stringify(parametros)}`;
   if (!force && serialized === lastSentSerialized) return;
   lastSentSerialized = serialized;
 
