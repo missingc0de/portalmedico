@@ -171,27 +171,9 @@ export const LinkedInDefaultAvatar = () => (
 export const renderStatusBadge = (presenceStatus?: string, borderClass = "border-2 border-white") => {
   const baseClass = `absolute -bottom-0.5 -right-0.5 rounded-full ${borderClass} flex items-center justify-center shrink-0`;
   if (!presenceStatus || presenceStatus === 'online') {
-    return <div className={`${baseClass} w-3.5 h-3.5 bg-emerald-600`}></div>;
+    return <div className={`${baseClass} w-3.5 h-3.5 bg-emerald-600`} title="Disponible"></div>;
   }
-  if (presenceStatus === 'away') {
-    return (
-      <div className={`${baseClass} w-3.5 h-3.5 bg-amber-500 text-white`}>
-        <svg className="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24">
-          <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z" />
-        </svg>
-      </div>
-    );
-  }
-  if (presenceStatus === 'dnd') {
-    return (
-      <div className={`${baseClass} w-3.5 h-3.5 bg-rose-600 text-white`}>
-        <svg className="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24">
-          <rect x="4" y="10" width="16" height="4" fill="white" rx="0.5" />
-        </svg>
-      </div>
-    );
-  }
-  return <div className={`${baseClass} w-3.5 h-3.5 bg-slate-400`}></div>;
+  return <div className={`${baseClass} w-3.5 h-3.5 bg-slate-400`} title="Desconectado"></div>;
 };
 
 export const getSectorColorClass = (sector?: string) => {
@@ -432,7 +414,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
   const [profilePic, setProfilePic] = useState(loggedInUser.profilePictureUrl || '');
   const [profileVisibleName, setProfileVisibleName] = useState(loggedInUser.fullName);
   const [profileStatus, setProfileStatus] = useState('');
-  const [profilePresenceStatus, setProfilePresenceStatus] = useState<'online' | 'away' | 'dnd' | 'invisible'>('online');
+  const [profilePresenceStatus, setProfilePresenceStatus] = useState<'online'>('online');
 
   const [viewingProfileOf, setViewingProfileOf] = useState<PresenceUser | null>(null);
   const [viewedUserProfile, setViewedUserProfile] = useState<UserProfile | null>(null);
@@ -781,7 +763,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         const visName = data.visibleName || loggedInUser.fullName;
         const stat = data.status || '';
         const picUrl = data.profilePictureUrl || loggedInUser.profilePictureUrl || '';
-        const presStatus = data.presenceStatus || 'online';
+        const presStatus = 'online';
         setMyProfile({
           visibleName: visName,
           status: stat,
@@ -791,7 +773,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         setProfileVisibleName(visName);
         setProfileStatus(stat);
         setProfilePic(picUrl);
-        setProfilePresenceStatus(presStatus);
+        setProfilePresenceStatus('online');
       } else {
         setMyProfile({
           visibleName: loggedInUser.fullName,
@@ -824,12 +806,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
     const setPresenceOnline = async () => {
       try {
-        const pStatus = myProfile.presenceStatus || 'online';
-        if (pStatus === 'invisible') {
-          await deleteDoc(userPresenceRef);
-          return;
-        }
-
         const payload: any = {
           fullName: myProfile.visibleName || loggedInUser.fullName,
           profession: loggedInUser.profession,
@@ -837,7 +813,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
           sector: computerSector,
           cesfam: loggedInUser.cesfam || '',
           status: myProfile.status || 'Disponible.',
-          presenceStatus: pStatus,
+          presenceStatus: 'online',
           lastSeen: serverTimestamp(),
           lastSeenMs: Date.now()
         };
@@ -1421,24 +1397,20 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
           visibleName: updatedData.visibleName,
           status: updatedData.status,
           profilePictureUrl: updatedData.profilePictureUrl,
-          presenceStatus: profilePresenceStatus
+          presenceStatus: 'online'
         }, { merge: true });
 
-        if (profilePresenceStatus !== 'invisible') {
-          await setDoc(doc(db, 'presence', loggedInUser.username), {
-            fullName: updatedData.visibleName,
-            profession: updatedData.profession,
-            box: computerBox,
-            sector: updatedData.sector,
-            cesfam: updatedData.cesfam,
-            status: updatedData.status,
-            profilePictureUrl: updatedData.profilePictureUrl,
-            presenceStatus: profilePresenceStatus,
-            lastSeen: serverTimestamp()
-          }, { merge: true });
-        } else {
-          await deleteDoc(doc(db, 'presence', loggedInUser.username));
-        }
+        await setDoc(doc(db, 'presence', loggedInUser.username), {
+          fullName: updatedData.visibleName,
+          profession: updatedData.profession,
+          box: computerBox,
+          sector: updatedData.sector,
+          cesfam: updatedData.cesfam,
+          status: updatedData.status,
+          profilePictureUrl: updatedData.profilePictureUrl,
+          presenceStatus: 'online',
+          lastSeen: serverTimestamp()
+        }, { merge: true });
 
         await setDoc(doc(db, 'chat_users', loggedInUser.username), {
           fullName: updatedData.visibleName,
@@ -1448,7 +1420,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
           cesfam: updatedData.cesfam,
           status: updatedData.status,
           profilePictureUrl: updatedData.profilePictureUrl,
-          presenceStatus: profilePresenceStatus,
+          presenceStatus: 'online',
           lastSeen: serverTimestamp()
         }, { merge: true });
 
@@ -1779,7 +1751,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
   const getUserPresenceStatus = (userId: string): string => {
     const onlineMatch = onlineUsers.find(ou => ou.id.toLowerCase() === userId.toLowerCase());
     if (onlineMatch) {
-      return onlineMatch.presenceStatus || 'online';
+      return 'online';
     }
     return 'offline';
   };
@@ -1915,58 +1887,19 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                 </div>
               </div>
 
-              {/* Status List Selection Menu */}
+              {/* Fixed Online Status Info (Only Disponible while inside app, Desconectado on close/logout) */}
               <div>
-                <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1.5 tracking-wider">Seleccionar Estado</label>
-                <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden shadow-sm">
-                  {[
-                    { value: 'online', label: 'Disponible', desc: 'En línea', icon: <div className="w-3.5 h-3.5 rounded-full bg-emerald-600"></div> },
-                    {
-                      value: 'away', label: 'Ausente', desc: 'Temporalmente inactivo', icon: (
-                        <svg className="w-3.5 h-3.5 text-amber-500 fill-current" viewBox="0 0 24 24">
-                          <path d="M12.3 22h-.1c-5.5 0-10-4.5-10-10 0-4.8 3.5-9 8.3-9.8.5-.1 1 .3.9.8-.1.4-.2.8-.2 1.2 0 4.4 3.6 8 8 8 .4 0 .8-.1 1.2-.2.5-.1.9.4.8.9-.8 4.8-5 8.1-9.9 8.1z" />
-                        </svg>
-                      )
-                    },
-                    {
-                      value: 'dnd', label: 'No molestar', desc: 'No recibirás notificaciones de escritorio', icon: (
-                        <svg className="w-3.5 h-3.5 text-rose-600 fill-current" viewBox="0 0 24 24">
-                          <circle cx="12" cy="12" r="10" />
-                          <rect x="6" y="11" width="12" height="2" fill="white" rx="0.5" />
-                        </svg>
-                      )
-                    },
-                    {
-                      value: 'invisible', label: 'Invisible', desc: 'Aparecerás Desconectado', icon: (
-                        <svg className="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                          <circle cx="12" cy="12" r="8" />
-                          <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                        </svg>
-                      )
-                    }
-                  ].map(opt => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setProfilePresenceStatus(opt.value as any)}
-                      className={`w-full flex items-center justify-between p-2.5 transition-colors text-left hover:bg-slate-50 ${profilePresenceStatus === opt.value ? 'bg-sky-50/50' : 'bg-white'}`}
-                    >
-                      <div className="flex items-center space-x-3">
-                        <div className="shrink-0 flex items-center justify-center w-5 h-5">
-                          {opt.icon}
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-slate-800">{opt.label}</div>
-                          {opt.desc && <div className="text-[9px] text-slate-400 leading-none mt-0.5">{opt.desc}</div>}
-                        </div>
+                <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1.5 tracking-wider">Estado de Conexión</label>
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between shadow-sm">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-3.5 h-3.5 rounded-full bg-emerald-600 shrink-0"></div>
+                    <div>
+                      <div className="text-xs font-bold text-emerald-800">Disponible</div>
+                      <div className="text-[9.5px] text-emerald-700/80 leading-tight mt-0.5">
+                        Conectado automáticamente mientras usas la app. Al cerrar sesión o salir pasarás a Desconectado.
                       </div>
-                      {profilePresenceStatus === opt.value && (
-                        <svg className="w-3.5 h-3.5 text-sky-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
-                    </button>
-                  ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 

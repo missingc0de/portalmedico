@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { User, Profession } from '../types';
-import { users } from '../data/userData';
+import { ecicepProfessionals as users } from '../data/userData';
 
 interface SmartDuplaProfesionalProps {
   value: string;

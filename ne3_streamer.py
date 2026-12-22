@@ -117,6 +117,49 @@ class OtoscopeStreamer:
             "updatedAt": 0,
             "seq": 0
         }
+        self.avis_agenda = {
+            "patients": [],
+            "updatedAt": 0,
+            "pageUrl": "",
+            "agendaDate": "",
+            "seq": 0
+        }
+        self.avis_commands = []
+        self.avis_command_seq = 0
+
+    def get_avis_agenda(self):
+        with self.avis_lock:
+            return dict(self.avis_agenda)
+
+    def update_avis_agenda(self, payload):
+        with self.avis_lock:
+            patients = payload.get("patients") if isinstance(payload.get("patients"), list) else []
+            self.avis_agenda["patients"] = patients
+            self.avis_agenda["pageUrl"] = str(payload.get("pageUrl", ""))
+            self.avis_agenda["agendaDate"] = str(payload.get("agendaDate", ""))
+            self.avis_agenda["updatedAt"] = int(payload.get("updatedAt") or (time.time() * 1000))
+            self.avis_agenda["seq"] += 1
+            return dict(self.avis_agenda)
+
+    def enqueue_avis_command(self, payload):
+        with self.avis_lock:
+            self.avis_command_seq += 1
+            cmd = {
+                "id": self.avis_command_seq,
+                "action": str(payload.get("action", "")),
+                "params": payload.get("params") if isinstance(payload.get("params"), dict) else {},
+                "createdAt": int(time.time() * 1000),
+            }
+            self.avis_commands.append(cmd)
+            if len(self.avis_commands) > 20:
+                self.avis_commands = self.avis_commands[-20:]
+            return cmd
+
+    def pop_avis_commands(self):
+        with self.avis_lock:
+            cmds = list(self.avis_commands)
+            self.avis_commands.clear()
+            return cmds
 
     def get_avis_state(self):
         with self.avis_lock:
@@ -322,6 +365,24 @@ class OtoscopeStreamer:
                     self.end_headers()
                     self.wfile.write(state)
                     return
+                elif self.path.startswith('/api/avis-agenda'):
+                    state = json.dumps(service_ref.get_avis_agenda()).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(state)))
+                    self.end_headers()
+                    self.wfile.write(state)
+                    return
+                elif self.path.startswith('/api/avis-command'):
+                    cmds = json.dumps({"commands": service_ref.pop_avis_commands()}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(cmds)))
+                    self.end_headers()
+                    self.wfile.write(cmds)
+                    return
                 else:
                     self.send_response(404)
                     self.end_headers()
@@ -334,6 +395,46 @@ class OtoscopeStreamer:
                         body = json.loads(post_body.decode('utf-8'))
                         updated = service_ref.update_avis_state(body)
                         res = json.dumps({"success": True, "seq": updated["seq"], "updatedAt": updated["updatedAt"]}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
+                if self.path.startswith('/api/avis-agenda'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        updated = service_ref.update_avis_agenda(body)
+                        res = json.dumps({"success": True, "seq": updated["seq"], "count": len(updated["patients"]), "updatedAt": updated["updatedAt"]}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
+                if self.path.startswith('/api/avis-command'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        cmd = service_ref.enqueue_avis_command(body)
+                        res = json.dumps({"success": True, "command": cmd}).encode('utf-8')
                         self.send_response(200)
                         self.send_header('Content-Type', 'application/json; charset=utf-8')
                         self.send_header('Content-Length', str(len(res)))

@@ -22,6 +22,43 @@
 
     browser.runtime.sendMessage({ type: 'PORTAL_WEB_READY' }).catch(() => {});
 
+    function deliverAgendaToPage(agendaPayload) {
+      if (!agendaPayload || !Array.isArray(agendaPayload.patients)) return;
+      try {
+        localStorage.setItem('portalmedico_avis_agenda_cache', JSON.stringify(agendaPayload));
+      } catch (_) {}
+      try {
+        window.dispatchEvent(new CustomEvent('portalmedico-avis-agenda', { detail: agendaPayload }));
+      } catch (_) {}
+    }
+
+    // Receive live AVIS Lista de Consulta updates from background.js
+    browser.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'PORTAL_WEB_AGENDA' && msg.payload) {
+        deliverAgendaToPage(msg.payload);
+        return Promise.resolve({ ok: true });
+      }
+    });
+
+    // Allow Portal Médico Web to request the latest agenda on demand (e.g. when opening Mis Pacientes)
+    window.addEventListener('portalmedico-request-avis-agenda', () => {
+      browser.runtime.sendMessage({ type: 'PORTAL_WEB_GET_AGENDA' }).then((resp) => {
+        if (resp && resp.payload) {
+          deliverAgendaToPage(resp.payload);
+        }
+      }).catch(() => {});
+    });
+
+    // Forward remote AVIS actions from Portal Médico Web (Mis Pacientes) to background.js
+    window.addEventListener('portalmedico-avis-command', (ev) => {
+      const cmd = (ev && ev.detail) || {};
+      if (!cmd.action) return;
+      browser.runtime.sendMessage({
+        type: 'PORTAL_WEB_COMMAND',
+        command: cmd,
+      }).catch(() => {});
+    });
+
     // Instant zero-latency listener for Portal Médico's Start/Update/Stop events
     window.addEventListener('portalmedico-avis-sync', (ev) => {
       const detail = (ev && ev.detail) || {};

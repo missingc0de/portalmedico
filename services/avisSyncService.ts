@@ -34,6 +34,7 @@ const BTN_WRAPPER_ID = 'pm-avis-sync-control-wrapper';
 let isSyncActive = false;
 let lastSentSerialized = '';
 let getSourceFn: (() => string) | undefined;
+let pendingAutoStartUntil = 0;
 
 function normalizeLabel(text: string): string {
   return (text || '')
@@ -238,10 +239,19 @@ function pushCurrentFields(force = false): void {
 }
 
 export function startAvisSyncNow(): void {
+  pendingAutoStartUntil = 0;
   isSyncActive = true;
   lastSentSerialized = '';
   updateInjectedButtonUI();
   pushCurrentFields(true);
+}
+
+/**
+ * Schedules AVIS sync to start automatically as soon as the next clinical form
+ * mounts its "Resumen Ficha Clínica" panel (used when opening a patient from Mis Pacientes).
+ */
+export function requestAutoStartAvisSync(): void {
+  pendingAutoStartUntil = Date.now() + 12000;
 }
 
 export function stopAvisSync(useKeepalive = false): void {
@@ -269,43 +279,53 @@ export function isAvisSyncRunning(): boolean {
 
 // Find the MAYÚSCULAS checkbox container inside "Resumen Ficha Clínica" and inject our Start/Stop button right above it
 function ensureSyncButtonMounted(): void {
-  if (document.getElementById(BTN_WRAPPER_ID)) {
-    updateInjectedButtonUI();
-    return;
-  }
-
   const { anamnesis, exploracion, actuacion } = findSummaryTextareas();
   if (!anamnesis && !exploracion && !actuacion) return;
 
-  // Locate the MAYÚSCULAS label inside the summary column
-  const labels = Array.from(document.querySelectorAll('label'));
-  let mayusContainer: HTMLElement | null = null;
-  for (const lbl of labels) {
-    const txt = normalizeLabel(lbl.textContent || '');
-    if (txt === 'MAYUSCULAS' && lbl.querySelector('input[type="checkbox"]')) {
-      mayusContainer = lbl.parentElement;
-      break;
+  if (!document.getElementById(BTN_WRAPPER_ID)) {
+    // Locate the MAYÚSCULAS label inside the summary column
+    const labels = Array.from(document.querySelectorAll('label'));
+    let mayusContainer: HTMLElement | null = null;
+    for (const lbl of labels) {
+      const txt = normalizeLabel(lbl.textContent || '');
+      if (txt === 'MAYUSCULAS' && lbl.querySelector('input[type="checkbox"]')) {
+        mayusContainer = lbl.parentElement;
+        break;
+      }
+    }
+
+    if (!mayusContainer || !mayusContainer.parentElement) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.id = BTN_WRAPPER_ID;
+    wrapper.className = 'mb-2 flex-shrink-0 w-full';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      if (isSyncActive) {
+        stopAvisSync();
+      } else {
+        startAvisSyncNow();
+      }
+    });
+
+    wrapper.appendChild(btn);
+    mayusContainer.parentElement.insertBefore(wrapper, mayusContainer);
+  }
+
+  if (pendingAutoStartUntil > 0) {
+    if (Date.now() <= pendingAutoStartUntil) {
+      pendingAutoStartUntil = 0;
+      if (!isSyncActive) {
+        startAvisSyncNow();
+        return;
+      }
+    } else {
+      pendingAutoStartUntil = 0;
     }
   }
 
-  if (!mayusContainer || !mayusContainer.parentElement) return;
-
-  const wrapper = document.createElement('div');
-  wrapper.id = BTN_WRAPPER_ID;
-  wrapper.className = 'mb-2 flex-shrink-0 w-full';
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.addEventListener('click', () => {
-    if (isSyncActive) {
-      stopAvisSync();
-    } else {
-      startAvisSyncNow();
-    }
-  });
-
-  wrapper.appendChild(btn);
-  mayusContainer.parentElement.insertBefore(wrapper, mayusContainer);
   updateInjectedButtonUI();
 }
 

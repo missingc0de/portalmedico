@@ -3,10 +3,20 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { FichaControlNinoSano1MesFormData, FormStatus, User } from '../types';
 import FormField from './FormField';
 import CopyButton from './CopyButton';
-import CurvasCrecimientoModal from './CurvasCrecimientoModal';
-import ScoreRMNModal from './ScoreRMNModal';
-import ScoreNeurosensorialModal from './ScoreNeurosensorialModal';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
+
+const DEFAULT_EF_GENERAL_SEGMENTARIO = `- General: Vigil, reactivo, tranquilo. Buen estado general.
+- Piel: Rosada, hidratada, sin ictericia ni cianosis.
+- Cabeza y cuello: Cráneo normoconfigurado, fontanela anterior normotensa. Cuello móvil, sin masas.
+- Oftalmológico: Ojos simétricos, rojo pupilar (+) bilateral.
+- Auditivo: Alerta a sonidos, sobresalto presente.
+- Mucosa oral: Mucosa oral rosada e hidratada. Paladar indemne.
+- Adenopatías: No se palpan.
+- Cardiopulmonar: RR2T sin soplos. MP(+) simétrico, sin ruidos agregados.
+- Abdomen: Blando, depresible, indoloro. Ruidos hidroaéreos presentes.
+- Genitoanal: Genitales normoconfigurados según sexo. Ano permeable.
+- Neurológico: Tono adecuado para la edad. Movimientos simétricos.
+- Señales de maltrato: Ausentes.`;
 
 const initialFormData: FichaControlNinoSano1MesFormData = {
   sexo: '',
@@ -20,10 +30,21 @@ const initialFormData: FichaControlNinoSano1MesFormData = {
   edad: '1 mes', acudeJuntoA: '', estadoGeneral: 'Tranquilo, vigil y reactivo.',
   naneasPresente: false,
   naneasDetalle: '',
-  perinatalGpa: '', perinatalControles: '', perinatalPatologias: '', perinatalParto: '', perinatalRnt: '', perinatalPatologiasRecienNacido: '', perinatalInmunizaciones: '', perinatalScreening: '', perinatalPkuTsh: '', perinatalAlta: '', perinatalPesoAlta: '',
-  personalesEnfermedades: '', personalesHospitalizaciones: '', personalesAlimentacion: 'LM exclusiva libre demanda.', personalesHigiene: 'Baño 2-3 veces por semana.', personalesHabitoMiccional: 'Normal.', personalesHabitoIntestinal: 'Normal.', personalesSueno: 'Normal, despierta para alimentarse.', personalesInmunizacionesAlDia: 'Sí', personalesSeguridad: 'Uso de silla nido.',
-  socialesEdadPadres: '', socialesVivenCon: '', socialesCuidadoPor: '', socialesAsisteSalaCuna: 'No', socialesTabaquismoFamiliar: 'No', socialesMascotas: '',
-  familiaresRelacion: '', familiaresPatologias: 'Niega', familiaresHipoacusia: 'Niega',
+  perinatalGpa: '', perinatalControles: 'Adherencia a todos los controles prenatales según calendario.',
+  perinatalPatologias: 'Niega', perinatalPatologiasPresente: false, perinatalPatologiasDetalle: '',
+  perinatalParto: '', perinatalRnt: '',
+  perinatalPatologiasRecienNacido: 'Niega', perinatalPatologiasRecienNacidoPresente: false, perinatalPatologiasRecienNacidoDetalle: '',
+  perinatalInmunizaciones: '', perinatalScreening: '', perinatalPkuTsh: '', perinatalAlta: '', perinatalPesoAlta: '',
+  personalesEnfermedades: 'Niega', personalesEnfermedadesPresente: false, personalesEnfermedadesDetalle: '',
+  personalesHospitalizaciones: 'Niega', personalesHospitalizacionesPresente: false, personalesHospitalizacionesDetalle: '',
+  personalesAlimentacion: 'LM exclusiva libre demanda.', personalesHigiene: 'Baño 2-3 veces por semana.', personalesHabitoMiccional: 'Normal.', personalesHabitoIntestinal: 'Normal.', personalesSueno: 'Normal, despierta para alimentarse.', personalesInmunizacionesAlDia: 'Sí', personalesSeguridad: 'Uso de silla nido.',
+  socialesEdadPadres: '', socialesVivenCon: '', socialesCuidadoPor: '',
+  socialesAsisteSalaCuna: 'No', socialesAsisteSalaCunaPresente: false, socialesAsisteSalaCunaDetalle: '',
+  socialesTabaquismoFamiliar: 'No', socialesTabaquismoFamiliarPresente: false, socialesTabaquismoFamiliarDetalle: '',
+  socialesMascotas: '',
+  familiaresRelacion: '',
+  familiaresPatologias: 'Niega', familiaresPatologiasPresente: false, familiaresPatologiasDetalle: '',
+  familiaresHipoacusia: 'Niega', familiaresHipoacusiaPresente: false, familiaresHipoacusiaDetalle: '',
   
   // Examen Físico con hallazgos normales por defecto
   efGeneral: 'Vigil, reactivo, tranquilo. Buen estado general.',
@@ -38,6 +59,7 @@ const initialFormData: FichaControlNinoSano1MesFormData = {
   efGenitoanal: 'Genitales normoconfigurados según sexo. Ano permeable.',
   efNeurologico: 'Tono adecuado para la edad. Movimientos simétricos.',
   efSenalesMaltrato: 'Ausentes.',
+  efGeneralSegmentario: DEFAULT_EF_GENERAL_SEGMENTARIO,
   
   // Reflejos arcaicos por defecto
   reflejoMoro: 'Presente',
@@ -60,14 +82,18 @@ const initialFormData: FichaControlNinoSano1MesFormData = {
   scoreNeurosensorial: '',
   diagnosticos: 'Lactante menor sano\nDesarrollo integral adecuado',
   patologia: 'No',
+  patologiaPresente: false,
+  patologiaDetalle: '',
   riesgoPsicosocial: 'Sin riesgo',
+  riesgoPsicosocialPresente: false,
+  riesgoPsicosocialDetalle: '',
   indicaciones: 'Lactancia materna exclusiva a libre demanda. Máximo tiempo de espera cada 3 horas durante el dia y la noche.\nVitaminas ACD: 20 gotas al día hasta cumplir 1 año.\nDormir en cuna o colecho seguro, colchón sin inclinación, decúbito supino (de espalda mirando al techo). No colocar peluches o almohadas en cuna por riesgo de asfixia.\nBaño 2-3 veces por semana, uso de jabón neutro, lubricación diaria de la piel con vaselina o crema humectante hipoalergénica.\nEstimulación: hablar, cantar, acunar.\nUso de silla en auto, en asiento trasero detrás del copiloto, y orientado hacia atrás.\nNo exponer al sol directo, no usar bloqueador hasta cumplir 6 meses. Proteger con por ropa de algodón y gorro en caso de salidas.\nNo usar andador por riesgo de accidentes.\nControl 2° mes con enfermera.\nConsultar en servicio de urgencias si: t° axilar >38°, rechazo alimentario, dificultad respiratoria, irritabilidad.',
   proximoControl: '2° mes con enfermera',
 };
 
 const formSections = {
     anamnesis: [
-        { title: "Identificación", fields: [ {name: 'edad', label: 'Edad'}, {name: 'acudeJuntoA', label: 'Acude junto a'}, {name: 'estadoGeneral', label: 'Estado general'} ] },
+        { title: "Identificación", fields: [ {name: 'edad', label: 'Edad'}, {name: 'sexo', label: 'Sexo'}, {name: 'acudeJuntoA', label: 'Acude junto a'}, {name: 'estadoGeneral', label: 'Estado general'} ] },
         { title: "Antecedentes Perinatales", fields: [ {name: 'perinatalGpa', label: 'GPA'}, {name: 'perinatalControles', label: 'Controles'}, {name: 'perinatalPatologias', label: 'Patologías o complicaciones'}, {name: 'perinatalParto', label: 'Parto'}, {name: 'perinatalRnt', label: 'RNT'}, {name: 'perinatalPatologiasRecienNacido', label: 'Patologías en periodo recién nacido'}, {name: 'perinatalInmunizaciones', label: 'Inmunizaciones'}, {name: 'perinatalScreening', label: 'Screening auditivo'}, {name: 'perinatalPkuTsh', label: 'PKU, TSH'}, {name: 'perinatalAlta', label: 'Alta con madre/hosp'}, {name: 'perinatalPesoAlta', label: 'Peso al alta'} ]},
         { title: "Antecedentes Personales", fields: [ {name: 'personalesEnfermedades', label: 'Enfermedades previas'}, {name: 'personalesHospitalizaciones', label: 'Hospitalizaciones'}, {name: 'personalesAlimentacion', label: 'Alimentación'}, {name: 'personalesHigiene', label: 'Higiene'}, {name: 'personalesHabitoMiccional', label: 'Hábito miccional'}, {name: 'personalesHabitoIntestinal', label: 'H. intestinal'}, {name: 'personalesSueno', label: 'Sueño'}, {name: 'personalesInmunizacionesAlDia', label: 'Inmunizaciones'}, {name: 'personalesSeguridad', label: 'Seguridad'} ]},
         { title: "Antecedentes Sociales", fields: [ {name: 'socialesEdadPadres', label: 'Edad padres'}, {name: 'socialesVivenCon', label: 'Viven con'}, {name: 'socialesCuidadoPor', label: 'Cuidado por'}, {name: 'socialesAsisteSalaCuna', label: 'Asiste a sala cuna'}, {name: 'socialesTabaquismoFamiliar', label: 'Tabaquismo familiar'}, {name: 'socialesMascotas', label: 'Mascotas'} ]},
@@ -79,6 +105,62 @@ const formSections = {
     actuacion: [
         { title: "Diagnósticos e Indicaciones", fields: [ {name: 'diagnosticos', label: 'Diagnósticos'}, {name: 'patologia', label: 'Patología'}, {name: 'riesgoPsicosocial', label: 'Riesgo psicosocial'}, {name: 'indicaciones', label: 'Indicaciones'} ] }
     ]
+};
+
+const ANAMNESIS_CHECKBOX_FIELDS: Record<string, {
+    presenteKey: keyof FichaControlNinoSano1MesFormData;
+    detalleKey: keyof FichaControlNinoSano1MesFormData;
+    uncheckedText: string;
+    placeholder: string;
+}> = {
+    perinatalPatologias: {
+        presenteKey: 'perinatalPatologiasPresente',
+        detalleKey: 'perinatalPatologiasDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar patologías o complicaciones durante el embarazo...',
+    },
+    perinatalPatologiasRecienNacido: {
+        presenteKey: 'perinatalPatologiasRecienNacidoPresente',
+        detalleKey: 'perinatalPatologiasRecienNacidoDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar patologías en periodo recién nacido...',
+    },
+    personalesEnfermedades: {
+        presenteKey: 'personalesEnfermedadesPresente',
+        detalleKey: 'personalesEnfermedadesDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar enfermedades previas...',
+    },
+    personalesHospitalizaciones: {
+        presenteKey: 'personalesHospitalizacionesPresente',
+        detalleKey: 'personalesHospitalizacionesDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar hospitalizaciones previas...',
+    },
+    socialesAsisteSalaCuna: {
+        presenteKey: 'socialesAsisteSalaCunaPresente',
+        detalleKey: 'socialesAsisteSalaCunaDetalle',
+        uncheckedText: 'No',
+        placeholder: 'Especificar sala cuna / jornada...',
+    },
+    socialesTabaquismoFamiliar: {
+        presenteKey: 'socialesTabaquismoFamiliarPresente',
+        detalleKey: 'socialesTabaquismoFamiliarDetalle',
+        uncheckedText: 'No',
+        placeholder: 'Especificar quién fuma / exposición...',
+    },
+    familiaresPatologias: {
+        presenteKey: 'familiaresPatologiasPresente',
+        detalleKey: 'familiaresPatologiasDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar patologías familiares de 1° grado...',
+    },
+    familiaresHipoacusia: {
+        presenteKey: 'familiaresHipoacusiaPresente',
+        detalleKey: 'familiaresHipoacusiaDetalle',
+        uncheckedText: 'Niega',
+        placeholder: 'Especificar antecedente familiar de hipoacusia...',
+    },
 };
 
 const reflejosList = [
@@ -111,9 +193,6 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
   const [anamnesisText, setAnamnesisText] = useState('');
     const [exploracionText, setExploracionText] = useState('');
     const [actuacionText, setActuacionText] = useState('');
-    const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
-    const [isRmnModalOpen, setIsRmnModalOpen] = useState(false);
-    const [isNeuroModalOpen, setIsNeuroModalOpen] = useState(false);
 
     const generateSummaryParts = useCallback(() => {
         const todayStr = new Date().toLocaleDateString('es-ES');
@@ -128,6 +207,14 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
             sections.forEach(section => {
                 blockText += `${section.title.toUpperCase()}:\n`;
                 section.fields.forEach((field: any) => {
+                    const cbConfig = ANAMNESIS_CHECKBOX_FIELDS[field.name];
+                    if (cbConfig) {
+                        const isChecked = Boolean(formData[cbConfig.presenteKey]);
+                        const detalle = ((formData[cbConfig.detalleKey] as string) || '').trim();
+                        const txt = isChecked ? `Sí${detalle ? ` (${detalle})` : ''}` : cbConfig.uncheckedText;
+                        blockText += `- ${field.label}: ${txt}\n`;
+                        return;
+                    }
                     const value = formData[field.name as keyof FichaControlNinoSano1MesFormData];
                     if (value && typeof value === 'string' && value.trim()) {
                         blockText += `- ${field.label}: ${value}\n`;
@@ -141,18 +228,22 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
         // ANAMNESIS
         anamnesis += processBlock(formSections.anamnesis);
 
-        // EXPLORACIÓN (Antropometría y Scores + Examen Físico + Reflejos)
-        exploracion += `ANTROPOMETRÍA Y SCORES:\n`;
-        exploracion += `- Peso: ${formData.peso} kg\n`;
-        exploracion += `- Talla: ${formData.talla} cm\n`;
-        exploracion += `- P. Cefálico: ${formData.perimetroCefalico} cm\n`;
-        exploracion += `- Calificación Nutricional: ${formData.calificacionNutricional || 'Sin clasificar'}\n`;
-        exploracion += `- Calificación Estatural: ${formData.calificacionEstatural || 'Sin clasificar'}\n`;
-        exploracion += `- Evaluación P. Cefálico: ${formData.evaluacionPerimetroCefalico || 'Sin clasificar'}\n`;
-        exploracion += `- Score RMN: ${formData.scoreRMN || 'No calculado'}\n`;
-        exploracion += `- Score Neurosensorial: ${formData.scoreNeurosensorial || 'No evaluado'}\n\n`;
-        
-        exploracion += processBlock(formSections.exploracion);
+        // EXPLORACIÓN (Crecimiento + Examen Físico General y Segmentario + Reflejos)
+        const crecimientoLines: string[] = [];
+        if (formData.peso) crecimientoLines.push(`- Peso: ${formData.peso} kg`);
+        if (formData.talla) crecimientoLines.push(`- Talla: ${formData.talla} cm`);
+        if (formData.perimetroCefalico) crecimientoLines.push(`- P. Cefálico: ${formData.perimetroCefalico} cm`);
+        if (formData.calificacionNutricional) crecimientoLines.push(`- Calificación Nutricional: ${formData.calificacionNutricional}`);
+        if (formData.calificacionEstatural) crecimientoLines.push(`- Calificación Estatural: ${formData.calificacionEstatural}`);
+        if (formData.evaluacionPerimetroCefalico) crecimientoLines.push(`- Evaluación P. Cefálico: ${formData.evaluacionPerimetroCefalico}`);
+        if (crecimientoLines.length > 0) {
+            exploracion += `CRECIMIENTO:\n${crecimientoLines.join('\n')}\n\n`;
+        }
+
+        const efTexto = formData.efGeneralSegmentario !== undefined ? formData.efGeneralSegmentario : DEFAULT_EF_GENERAL_SEGMENTARIO;
+        if (efTexto.trim()) {
+            exploracion += `EXAMEN FÍSICO:\n${efTexto.trim()}\n\n`;
+        }
 
         exploracion += `REFLEJOS ARCAICOS:\n`;
         reflejosList.forEach(reflejo => {
@@ -163,7 +254,22 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
         exploracion += '\n';
 
         // ACTUACIÓN
-        actuacion += processBlock(formSections.actuacion);
+        actuacion += `DIAGNÓSTICOS E INDICACIONES:\n`;
+        if (formData.diagnosticos && formData.diagnosticos.trim()) {
+            actuacion += `- Diagnósticos: ${formData.diagnosticos.trim()}\n`;
+        }
+        const patologiaTxt = formData.patologiaPresente
+            ? `Sí${formData.patologiaDetalle?.trim() ? ` (${formData.patologiaDetalle.trim()})` : ''}`
+            : 'No';
+        actuacion += `- Patología: ${patologiaTxt}\n`;
+        const riesgoTxt = formData.riesgoPsicosocialPresente
+            ? `Sí${formData.riesgoPsicosocialDetalle?.trim() ? ` (${formData.riesgoPsicosocialDetalle.trim()})` : ''}`
+            : 'Sin riesgo';
+        actuacion += `- Riesgo psicosocial: ${riesgoTxt}\n`;
+        if (formData.indicaciones && formData.indicaciones.trim()) {
+            actuacion += `- Indicaciones: ${formData.indicaciones.trim()}\n`;
+        }
+        actuacion += '\n';
         if (formData.proximoControl) {
             actuacion += `PRÓXIMO CONTROL: ${formData.proximoControl}\n`;
         }
@@ -211,107 +317,169 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
         setFormData(initialFormData);
     };
 
-    const handleCalculatorResults = (results: { nutricional: string; estatural: string; perimetro: string; }) => {
-        setFormData(prev => ({
-            ...prev,
-            calificacionNutricional: results.nutricional,
-            calificacionEstatural: results.estatural,
-            evaluacionPerimetroCefalico: results.perimetro,
-        }));
-    };
-    
-    const handleSaveRmnScore = (score: string) => {
-      setFormData(prev => ({ ...prev, scoreRMN: score }));
-      setIsRmnModalOpen(false);
-    };
-
-    const handleSaveNeuroScore = (evaluation: string) => {
-      setFormData(prev => ({ ...prev, scoreNeurosensorial: evaluation }));
-      setIsNeuroModalOpen(false);
-    };
-
     return (
       <div className="w-full flex flex-col">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 w-full items-start h-auto lg:h-[calc(100vh-72px)] lg:overflow-hidden relative">
           <div className="lg:col-span-8 h-auto lg:h-full lg:overflow-y-auto pr-1 custom-scrollbar flex flex-col gap-4">
               <form onSubmit={(e) => e.preventDefault()} className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-4">
-                    <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
-                      <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Identificación y Crecimiento</h3>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    {/* BLOQUE 1: IDENTIFICACIÓN (EDAD Y SEXO COMO INGRESO ECICEP) */}
+                    <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-3">
+                      <h3 className="text-lg font-semibold mb-0.5 text-sky-700 border-b border-sky-200 pb-1">Identificación</h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <FormField
+                          label="Edad"
+                          id="edad"
+                          name="edad"
+                          value={formData.edad}
+                          onChange={handleChange}
+                          inputClassName="text-black !h-[42px]"
+                        />
                         <div>
-                            <label htmlFor="sexo" className="block text-sm font-medium text-slate-700 mb-1.5">Sexo</label>
-                            <select 
-                                id="sexo" 
-                                name="sexo" 
-                                value={formData.sexo} 
-                                onChange={handleChange} 
-                                className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 text-black appearance-none"
-                                style={{ color: 'black' }}
-                            >
-                                <option value="" className="text-black">Seleccione...</option>
-                                <option value="femenino" className="text-black">Femenino</option>
-                                <option value="masculino" className="text-black">Masculino</option>
-                            </select>
+                          <label className="block text-sm font-medium text-slate-700 mb-1.5">Sexo:</label>
+                          <div className="flex items-center space-x-6 h-[42px]">
+                            <label className="flex items-center text-sm cursor-pointer select-none text-slate-800 font-medium">
+                              <input
+                                type="radio"
+                                name="sexo"
+                                value="masculino"
+                                checked={formData.sexo.toLowerCase() === 'masculino'}
+                                onChange={handleChange}
+                                className="mr-2 text-sky-600 focus:ring-sky-500 h-4 w-4 border-slate-300 cursor-pointer"
+                              />
+                              <span>Masculino</span>
+                            </label>
+                            <label className="flex items-center text-sm cursor-pointer select-none text-slate-800 font-medium">
+                              <input
+                                type="radio"
+                                name="sexo"
+                                value="femenino"
+                                checked={formData.sexo.toLowerCase() === 'femenino'}
+                                onChange={handleChange}
+                                className="mr-2 text-sky-600 focus:ring-sky-500 h-4 w-4 border-slate-300 cursor-pointer"
+                              />
+                              <span>Femenino</span>
+                            </label>
+                          </div>
                         </div>
-                        <FormField label="Peso (kg)" id="peso" name="peso" value={formData.peso} onChange={handleChange} type="number" step="0.01" inputClassName="text-black" />
-                        <FormField label="Talla (cm)" id="talla" name="talla" value={formData.talla} onChange={handleChange} type="number" step="0.1" inputClassName="text-black" />
-                        <FormField label="P. Cefálico (cm)" id="perimetroCefalico" name="perimetroCefalico" value={formData.perimetroCefalico} onChange={handleChange} type="number" step="0.1" inputClassName="text-black" />
                       </div>
-                       <div className="mt-4 flex flex-col sm:flex-row gap-3">
-                           <button onClick={() => setIsCalculatorOpen(true)} className="flex-1 px-5 py-2.5 bg-sky-600 text-white font-semibold rounded-lg shadow-md hover:bg-sky-700 transition-colors">
-                                Calcular Curva de Crecimiento
-                           </button>
-                           <div className="flex items-center gap-3 flex-1 bg-white p-2 rounded-lg border border-slate-200 shadow-sm">
-                                <input type="checkbox" id="naneasPresente" name="naneasPresente" checked={formData.naneasPresente} onChange={handleChange} className="h-4 w-4 text-sky-600 rounded" />
-                                <label htmlFor="naneasPresente" className="text-sm font-medium text-slate-700 whitespace-nowrap">NANEAS</label>
-                                {formData.naneasPresente && <input type="text" name="naneasDetalle" value={formData.naneasDetalle} onChange={handleChange} placeholder="Aclarar diagnóstico" className="flex-grow text-xs p-1 border rounded text-black" />}
-                           </div>
-                       </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <FormField
+                          label="Acude junto a"
+                          id="acudeJuntoA"
+                          name="acudeJuntoA"
+                          value={formData.acudeJuntoA}
+                          onChange={handleChange}
+                          inputClassName="text-black"
+                        />
+                        <FormField
+                          label="Estado general"
+                          id="estadoGeneral"
+                          name="estadoGeneral"
+                          value={formData.estadoGeneral}
+                          onChange={handleChange}
+                          inputClassName="text-black"
+                        />
+                      </div>
+
+                      <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-2">
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            id="naneasPresente"
+                            name="naneasPresente"
+                            checked={formData.naneasPresente}
+                            onChange={handleChange}
+                            className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer"
+                          />
+                          <span className="text-sm font-semibold text-slate-800">NANEAS</span>
+                        </label>
+                        {formData.naneasPresente && (
+                          <input
+                            type="text"
+                            name="naneasDetalle"
+                            value={formData.naneasDetalle}
+                            onChange={handleChange}
+                            placeholder="Aclarar diagnóstico..."
+                            className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md text-black focus:ring-2 focus:ring-sky-500 outline-none"
+                          />
+                        )}
+                      </div>
                     </section>
 
-                    {/* BLOQUE ANAMNESIS */}
-                    {formSections.anamnesis.map(section => (
+                    {/* BLOQUE ANAMNESIS (SIN DUPLICAR IDENTIFICACIÓN) */}
+                    {formSections.anamnesis.filter(section => section.title !== 'Identificación').map(section => (
                         <section key={section.title} className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                             <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">{section.title}</h3>
                             <div className="space-y-3">
-                                {section.fields.map(field => (
-                                    <FormField
-                                        key={field.name}
-                                        label={field.label}
-                                        id={field.name}
-                                        name={field.name}
-                                        value={formData[field.name as keyof FichaControlNinoSano1MesFormData] as string}
-                                        onChange={handleChange}
-                                        inputClassName="text-black"
-                                        isTextArea={true}
-                                        rows={2}
-                                    />
-                                ))}
+                                {section.fields.map(field => {
+                                    const cbConfig = ANAMNESIS_CHECKBOX_FIELDS[field.name];
+                                    if (cbConfig) {
+                                        const isChecked = Boolean(formData[cbConfig.presenteKey]);
+                                        const detalleVal = (formData[cbConfig.detalleKey] as string) || '';
+                                        return (
+                                            <div key={field.name} className="bg-white p-3 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-2">
+                                                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        id={String(cbConfig.presenteKey)}
+                                                        name={String(cbConfig.presenteKey)}
+                                                        checked={isChecked}
+                                                        onChange={handleChange}
+                                                        className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer"
+                                                    />
+                                                    <span className="text-sm font-semibold text-slate-800">{field.label}</span>
+                                                </label>
+                                                {isChecked && (
+                                                    <input
+                                                        type="text"
+                                                        name={String(cbConfig.detalleKey)}
+                                                        value={detalleVal}
+                                                        onChange={handleChange}
+                                                        placeholder={cbConfig.placeholder}
+                                                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md text-black focus:ring-2 focus:ring-sky-500 outline-none"
+                                                    />
+                                                )}
+                                            </div>
+                                        );
+                                    }
+                                    return (
+                                        <FormField
+                                            key={field.name}
+                                            label={field.label}
+                                            id={field.name}
+                                            name={field.name}
+                                            value={formData[field.name as keyof FichaControlNinoSano1MesFormData] as string}
+                                            onChange={handleChange}
+                                            inputClassName="text-black"
+                                            isTextArea={true}
+                                            rows={2}
+                                        />
+                                    );
+                                })}
                             </div>
                         </section>
                     ))}
 
-                    {/* BLOQUE EXPLORACIÓN */}
-                    {formSections.exploracion.map(section => (
-                        <section key={section.title} className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
-                            <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">{section.title}</h3>
-                            <div className="space-y-3">
-                                {section.fields.map(field => (
-                                    <FormField
-                                        key={field.name}
-                                        label={field.label}
-                                        id={field.name}
-                                        name={field.name}
-                                        value={formData[field.name as keyof FichaControlNinoSano1MesFormData] as string}
-                                        onChange={handleChange}
-                                        inputClassName="text-black"
-                                        isTextArea={true}
-                                        rows={2}
-                                    />
-                                ))}
-                            </div>
-                        </section>
-                    ))}
+                    {/* BLOQUE EXPLORACIÓN: PESO/TALLA/PC ENCIMA + EXAMEN FÍSICO GENERAL Y SEGMENTARIO */}
+                    <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-3">
+                        <h3 className="text-lg font-semibold mb-0.5 text-sky-700 border-b border-sky-200 pb-1">Examen Físico</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <FormField label="Peso (kg)" id="peso" name="peso" value={formData.peso} onChange={handleChange} type="number" step="0.01" inputClassName="text-black" />
+                            <FormField label="Talla (cm)" id="talla" name="talla" value={formData.talla} onChange={handleChange} type="number" step="0.1" inputClassName="text-black" />
+                            <FormField label="P. Cefálico (cm)" id="perimetroCefalico" name="perimetroCefalico" value={formData.perimetroCefalico} onChange={handleChange} type="number" step="0.1" inputClassName="text-black" />
+                        </div>
+                        <FormField
+                            label="Examen Físico General y Segmentario"
+                            id="efGeneralSegmentario"
+                            name="efGeneralSegmentario"
+                            value={formData.efGeneralSegmentario !== undefined ? formData.efGeneralSegmentario : DEFAULT_EF_GENERAL_SEGMENTARIO}
+                            onChange={handleChange}
+                            inputClassName="text-black font-sans text-xs leading-relaxed"
+                            isTextArea={true}
+                            rows={12}
+                        />
+                    </section>
 
                     <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                         <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Reflejos Arcaicos</h3>
@@ -358,44 +526,82 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
                         </div>
                     </section>
 
-                    <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
-                        <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Antropometría y Scores</h3>
-                        <div className="space-y-4">
-                             <div>
-                                <h4 className="text-sm font-medium text-slate-700 mb-1">Scores</h4>
-                                <div className="flex items-center space-x-4">
-                                    <button onClick={() => setIsRmnModalOpen(true)} className="flex-1 px-4 py-2 bg-blue-500 text-white font-semibold rounded-lg shadow-sm hover:bg-blue-600 transition-colors">Calcular Score RMN</button>
-                                    <p className="flex-1 p-2 bg-blue-50 border border-blue-200 rounded-md text-sm min-h-[40px] flex items-center justify-center font-medium text-blue-800">{formData.scoreRMN || 'Sin calcular'}</p>
-                                </div>
-                                <div className="flex items-center space-x-4 mt-3">
-                                    <button onClick={() => setIsNeuroModalOpen(true)} className="flex-1 px-4 py-2 bg-purple-500 text-white font-semibold rounded-lg shadow-sm hover:bg-purple-600 transition-colors">Evaluar Desarrollo</button>
-                                    <p className="flex-1 p-2 bg-purple-50 border border-purple-200 rounded-md text-sm min-h-[40px] flex items-center justify-center font-medium text-purple-800">{formData.scoreNeurosensorial || 'Sin evaluar'}</p>
-                                </div>
-                             </div>
-                        </div>
-                    </section>
+                    {/* BLOQUE ACTUACIÓN: DIAGNÓSTICOS E INDICACIONES */}
+                    <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-3">
+                        <h3 className="text-lg font-semibold mb-0.5 text-sky-700 border-b border-sky-200 pb-1">Diagnósticos e Indicaciones</h3>
+                        <FormField
+                            label="Diagnósticos"
+                            id="diagnosticos"
+                            name="diagnosticos"
+                            value={formData.diagnosticos}
+                            onChange={handleChange}
+                            inputClassName="text-black"
+                            isTextArea={true}
+                            rows={2}
+                        />
 
-                    {/* BLOQUE ACTUACIÓN */}
-                    {formSections.actuacion.map(section => (
-                        <section key={section.title} className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
-                            <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">{section.title}</h3>
-                            <div className="space-y-3">
-                                {section.fields.map(field => (
-                                    <FormField
-                                        key={field.name}
-                                        label={field.label}
-                                        id={field.name}
-                                        name={field.name}
-                                        value={formData[field.name as keyof FichaControlNinoSano1MesFormData] as string}
+                        {/* Casillas marcables para Patología y Riesgo Psicosocial */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-2">
+                                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        id="patologiaPresente"
+                                        name="patologiaPresente"
+                                        checked={Boolean(formData.patologiaPresente)}
                                         onChange={handleChange}
-                                        inputClassName="text-black"
-                                        isTextArea={true}
-                                        rows={field.name.toLowerCase().includes('indicaciones') ? 5 : 2}
+                                        className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer"
                                     />
-                                ))}
+                                    <span className="text-sm font-semibold text-slate-800">Patología</span>
+                                </label>
+                                {formData.patologiaPresente && (
+                                    <input
+                                        type="text"
+                                        name="patologiaDetalle"
+                                        value={formData.patologiaDetalle || ''}
+                                        onChange={handleChange}
+                                        placeholder="Especificar patología..."
+                                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md text-black focus:ring-2 focus:ring-sky-500 outline-none"
+                                    />
+                                )}
                             </div>
-                        </section>
-                    ))}
+
+                            <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-2">
+                                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        id="riesgoPsicosocialPresente"
+                                        name="riesgoPsicosocialPresente"
+                                        checked={Boolean(formData.riesgoPsicosocialPresente)}
+                                        onChange={handleChange}
+                                        className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer"
+                                    />
+                                    <span className="text-sm font-semibold text-slate-800">Riesgo psicosocial</span>
+                                </label>
+                                {formData.riesgoPsicosocialPresente && (
+                                    <input
+                                        type="text"
+                                        name="riesgoPsicosocialDetalle"
+                                        value={formData.riesgoPsicosocialDetalle || ''}
+                                        onChange={handleChange}
+                                        placeholder="Especificar riesgo psicosocial..."
+                                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md text-black focus:ring-2 focus:ring-sky-500 outline-none"
+                                    />
+                                )}
+                            </div>
+                        </div>
+
+                        <FormField
+                            label="Indicaciones"
+                            id="indicaciones"
+                            name="indicaciones"
+                            value={formData.indicaciones}
+                            onChange={handleChange}
+                            inputClassName="text-black"
+                            isTextArea={true}
+                            rows={5}
+                        />
+                    </section>
 
                     <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-3.5 sm:p-4 flex flex-col gap-2">
                         <h3 className="text-lg font-semibold mb-1.5 text-sky-700 border-b border-sky-200 pb-1">Próximo Control</h3>
@@ -497,30 +703,6 @@ const FichaControlNinoSano1Mes: React.FC<FichaControlNinoSano1MesProps> = ({ onB
             </div>
           </div>
         </div>
-
-        <CurvasCrecimientoModal
-            isOpen={isCalculatorOpen}
-            onClose={() => setIsCalculatorOpen(false)}
-            onResults={handleCalculatorResults}
-            initialData={{
-                sexo: (formData.sexo.toLowerCase() as "" | "femenino" | "masculino") || "",
-                edad: "1", 
-                peso: formData.peso,
-                talla: formData.talla,
-                pc: formData.perimetroCefalico,
-            }}
-        />
-        <ScoreRMNModal 
-            isOpen={isRmnModalOpen}
-            onClose={() => setIsRmnModalOpen(false)}
-            onSave={handleSaveRmnScore}
-        />
-        <ScoreNeurosensorialModal 
-            isOpen={isNeuroModalOpen}
-            onClose={() => setIsNeuroModalOpen(false)}
-            onSave={handleSaveNeuroScore}
-            edadMeses={1}
-        />
       </div>
     );
 };

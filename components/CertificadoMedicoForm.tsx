@@ -7,7 +7,7 @@ import { generateCertificadoMedicoPdf } from '../services/pdfGenerator';
 import { formatRutChilean } from './RutInput';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
 import { patientStore } from '../services/patientStore';
-import { getSharedGeneratorPatient, setSharedGeneratorPatient, subscribeSharedGeneratorPatient, clearSharedGeneratorPatient } from '../services/sharedGeneratorPatient';
+import { SharedGeneratorPatientData, getSharedGeneratorPatient, setSharedGeneratorPatient, subscribeSharedGeneratorPatient, clearSharedGeneratorPatient } from '../services/sharedGeneratorPatient';
 
 const initialFormData: RecetaMedicaFormData = {
   nombrePaciente: '',
@@ -22,9 +22,16 @@ const initialFormData: RecetaMedicaFormData = {
 interface CertificadoMedicoFormProps {
   onBackToMenu: () => void;
   loggedInUser: User | null;
+  hidePatientFields?: boolean;
+  externalPatientData?: SharedGeneratorPatientData;
 }
 
-const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToMenu, loggedInUser }) => {
+const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({
+  onBackToMenu,
+  loggedInUser,
+  hidePatientFields = false,
+  externalPatientData,
+}) => {
   const [formData, setFormData] = useFormLocalStorage<RecetaMedicaFormData>('local_CertificadoMedicoForm', initialFormData);
   const [status, setStatus] = useState<FormStatus>(FormStatus.Idle);
 
@@ -43,16 +50,16 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
     return options.filter(opt => opt.trigger.startsWith(smartMenuQuery.toLowerCase()));
   }, [smartMenuQuery]);
 
-  // Sync from shared patient store
+  // Sync from shared patient store (shared always takes priority when set)
   useEffect(() => {
     const shared = getSharedGeneratorPatient();
     setFormData(prev => ({
       ...prev,
-      nombrePaciente: prev.nombrePaciente || shared.nombrePaciente || '',
-      rutPaciente: prev.rutPaciente || shared.rutPaciente || '',
-      direccionPaciente: prev.direccionPaciente || shared.direccion || '',
-      edadPaciente: prev.edadPaciente || shared.edad || '',
-      diagnostico: prev.diagnostico || shared.diagnostico || '',
+      nombrePaciente: shared.nombrePaciente !== undefined ? shared.nombrePaciente : prev.nombrePaciente,
+      rutPaciente: shared.rutPaciente !== undefined ? shared.rutPaciente : prev.rutPaciente,
+      direccionPaciente: shared.direccion !== undefined ? shared.direccion : prev.direccionPaciente,
+      edadPaciente: shared.edad !== undefined ? shared.edad : prev.edadPaciente,
+      diagnostico: shared.diagnostico !== undefined ? shared.diagnostico : prev.diagnostico,
     }));
 
     const unsubscribe = subscribeSharedGeneratorPatient((updated) => {
@@ -71,14 +78,14 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;
     if (type === 'checkbox') {
-        const { checked } = e.target as HTMLInputElement;
-        setFormData(prev => ({ ...prev, [name]: checked }));
+      const { checked } = e.target as HTMLInputElement;
+      setFormData(prev => ({ ...prev, [name]: checked }));
     } else {
-        setFormData(prev => ({ ...prev, [name]: value }));
-        if (name === 'nombrePaciente') setSharedGeneratorPatient({ nombrePaciente: value });
-        if (name === 'direccionPaciente') setSharedGeneratorPatient({ direccion: value });
-        if (name === 'edadPaciente') setSharedGeneratorPatient({ edad: value });
-        if (name === 'diagnostico') setSharedGeneratorPatient({ diagnostico: value });
+      setFormData(prev => ({ ...prev, [name]: value }));
+      if (name === 'nombrePaciente') setSharedGeneratorPatient({ nombrePaciente: value });
+      if (name === 'direccionPaciente') setSharedGeneratorPatient({ direccion: value });
+      if (name === 'edadPaciente') setSharedGeneratorPatient({ edad: value });
+      if (name === 'diagnostico') setSharedGeneratorPatient({ diagnostico: value });
     }
   }, [setFormData]);
 
@@ -90,11 +97,11 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
   const handleRpChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = e.target.value;
     const selectionStart = e.target.selectionStart;
-    
+
     // Find text before the cursor to check if user is typing a shortcut starting with @
     const textBeforeCursor = text.substring(0, selectionStart);
     const lastWordMatch = textBeforeCursor.match(/@(\w*)$/);
-    
+
     if (lastWordMatch) {
       setShowSmartMenu(true);
       setSmartMenuQuery(lastWordMatch[1]);
@@ -102,7 +109,7 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
     } else {
       setShowSmartMenu(false);
     }
-    
+
     setFormData(prev => ({ ...prev, rp: text }));
   };
 
@@ -111,30 +118,30 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
     const selectionStart = rpRef.current ? rpRef.current.selectionStart : text.length;
     const textBeforeCursor = text.substring(0, selectionStart);
     const textAfterCursor = text.substring(selectionStart);
-    
+
     const atIndex = textBeforeCursor.lastIndexOf('@');
     if (atIndex === -1) return;
-    
+
     const preText = text.substring(0, atIndex);
     let insertedText = '';
-    const nombre = formData.nombrePaciente || '[Nombre Paciente]';
-    const diag = formData.diagnostico || '[Diagnóstico]';
-    
+    const nombre = (externalPatientData?.nombrePaciente ?? formData.nombrePaciente) || '[Nombre Paciente]';
+    const diag = (externalPatientData?.diagnostico ?? formData.diagnostico) || '[Diagnóstico]';
+
     if (templateType === 'constancia') {
       const todayStr = new Date().toLocaleDateString('es-CL');
       const nextWeek = new Date();
       nextWeek.setDate(nextWeek.getDate() + 7);
       const nextWeekStr = nextWeek.toLocaleDateString('es-CL');
-      
+
       insertedText = `CERTIFICO que el paciente ${nombre} fue atendido en el día de la fecha por un cuadro de ${diag}. Se recomienda reposo desde ${todayStr} hasta ${nextWeekStr}.\n\nSe extiende el presente certificado para presentar ante quien estime conveniente.`;
     } else if (templateType === 'antecedentes') {
       insertedText = `CERTIFICO que el paciente ${nombre} es un usuario del CESFAM San Juan.\n\nCERTIFICO que el paciente cuenta con los siguientes diagnósticos confirmados en ficha clínica:\n- \nCERTIFICO que el paciente cuenta con la siguiente pauta farmacológica:\n- \nSe extiende el presente certificado para presentar ante quien estime conveniente.`;
     }
-    
+
     const newText = preText + insertedText + textAfterCursor;
     setFormData(prev => ({ ...prev, rp: newText }));
     setShowSmartMenu(false);
-    
+
     // Focus back on textarea and position cursor
     setTimeout(() => {
       if (rpRef.current) {
@@ -169,7 +176,17 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
     }
     setStatus(FormStatus.Generating);
     try {
-      await generateCertificadoMedicoPdf(formData, loggedInUser);
+      const payload: RecetaMedicaFormData = externalPatientData
+        ? {
+          ...formData,
+          nombrePaciente: externalPatientData.nombrePaciente || '',
+          rutPaciente: externalPatientData.rutPaciente || '',
+          direccionPaciente: externalPatientData.direccion || '',
+          edadPaciente: externalPatientData.edad || '',
+          diagnostico: externalPatientData.diagnostico || '',
+        }
+        : formData;
+      await generateCertificadoMedicoPdf(payload, loggedInUser);
       setStatus(FormStatus.Idle);
     } catch (error) {
       console.error("Error generating PDF:", error);
@@ -185,25 +202,27 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
   };
 
   return (
-    <div className="w-full h-full bg-white p-2 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-2 overflow-hidden">
+    <div className={hidePatientFields ? 'w-full h-full flex flex-col gap-2 overflow-hidden' : 'w-full h-full bg-white p-2 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-2 overflow-hidden'}>
       <form onSubmit={(e) => e.preventDefault()} className="flex flex-col h-full gap-2">
-        <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-2.5 flex flex-col gap-2 shrink-0">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-            <div className="md:col-span-6">
-              <FormField label="Nombre completo" id="nombrePaciente" name="nombrePaciente" value={formData.nombrePaciente || ''} onChange={handleChange} placeholder="Ej: Juan Pérez González" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
+        {!hidePatientFields && (
+          <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-2.5 flex flex-col gap-2 shrink-0">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+              <div className="md:col-span-6">
+                <FormField label="Nombre completo" id="nombrePaciente" name="nombrePaciente" value={formData.nombrePaciente || ''} onChange={handleChange} placeholder="Ej: Juan Pérez González" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
+              </div>
+              <div className="md:col-span-3">
+                <RutInput label="RUT" id="rutPaciente" name="rutPaciente" value={formData.rutPaciente || ''} onChange={handleRutChange} placeholder="Ej: 12.345.678-9" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="block text-xs font-semibold text-slate-800 mb-1.5" />
+              </div>
+              <div className="md:col-span-3">
+                <FormField label="Edad" id="edadPaciente" name="edadPaciente" value={formData.edadPaciente || ''} onChange={handleChange} placeholder="Ej: 30 años" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
+              </div>
             </div>
-            <div className="md:col-span-3">
-              <RutInput label="RUT" id="rutPaciente" name="rutPaciente" value={formData.rutPaciente || ''} onChange={handleRutChange} placeholder="Ej: 12.345.678-9" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="block text-xs font-semibold text-slate-800 mb-1.5" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <FormField label="Dirección" id="direccionPaciente" name="direccionPaciente" value={formData.direccionPaciente || ''} onChange={handleChange} placeholder="Ej: Calle Falsa 123, Coquimbo" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
+              <FormField label="Diagnóstico" id="diagnostico" name="diagnostico" value={formData.diagnostico || ''} onChange={handleChange} placeholder="Ej: Hipertensión Arterial" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
             </div>
-            <div className="md:col-span-3">
-              <FormField label="Edad" id="edadPaciente" name="edadPaciente" value={formData.edadPaciente || ''} onChange={handleChange} placeholder="Ej: 30 años" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <FormField label="Dirección" id="direccionPaciente" name="direccionPaciente" value={formData.direccionPaciente || ''} onChange={handleChange} placeholder="Ej: Calle Falsa 123, Coquimbo" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
-            <FormField label="Diagnóstico" id="diagnostico" name="diagnostico" value={formData.diagnostico || ''} onChange={handleChange} placeholder="Ej: Hipertensión Arterial" inputClassName="!py-1.5 !px-2.5 text-xs" labelClassName="text-xs font-semibold text-slate-800 mb-1.5" />
-          </div>
-        </section>
+          </section>
+        )}
 
         <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-2.5 flex flex-col gap-2 flex-1 min-h-0 relative">
           <div className="flex justify-between items-center shrink-0">
@@ -239,9 +258,8 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
                     <li
                       key={opt.trigger}
                       onClick={() => insertTemplate(opt.trigger as any)}
-                      className={`p-2.5 cursor-pointer flex flex-col text-left transition-colors ${
-                        idx === menuIndex ? 'bg-sky-50 border-l-2 border-sky-500' : 'hover:bg-slate-50 border-l-2 border-transparent'
-                      }`}
+                      className={`p-2.5 cursor-pointer flex flex-col text-left transition-colors ${idx === menuIndex ? 'bg-sky-50 border-l-2 border-sky-500' : 'hover:bg-slate-50 border-l-2 border-transparent'
+                        }`}
                     >
                       <span className="text-xs font-bold text-sky-700">{opt.label}</span>
                       <span className="text-[10px] text-slate-400 mt-0.5 font-medium leading-tight">{opt.desc}</span>
@@ -283,9 +301,8 @@ const CertificadoMedicoForm: React.FC<CertificadoMedicoFormProps> = ({ onBackToM
             type="button"
             onClick={handleSubmit}
             disabled={status === FormStatus.Generating}
-            className={`px-3 py-1.5 font-medium text-[11px] uppercase tracking-tight rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white ${
-              status === FormStatus.Generating ? "opacity-70 cursor-wait" : ""
-            }`}
+            className={`px-3 py-1.5 font-medium text-[11px] uppercase tracking-tight rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white ${status === FormStatus.Generating ? "opacity-70 cursor-wait" : ""
+              }`}
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             {status === FormStatus.Generating ? "GENERANDO..." : "EMITIR CERTIFICADO"}

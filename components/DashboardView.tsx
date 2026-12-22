@@ -395,7 +395,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             profession: data.profession || '',
             box: data.box || '',
             sector: data.sector || '',
-            presenceStatus: data.presenceStatus || 'online',
+            presenceStatus: 'online',
             profilePictureUrl: data.profilePictureUrl || '',
             lastSeenMs,
             lastOpenedForm: data.lastOpenedForm || '',

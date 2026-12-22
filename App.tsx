@@ -2,7 +2,7 @@
 import React, { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { getChileDate, getChileYMD, getChileDDMMYYYY, getChileDateTime } from './services/dateService';
 import ErrorBoundary from './components/ErrorBoundary';
-import { doc, onSnapshot, setDoc, collection, query, orderBy, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, deleteDoc, getDocs, collection, query, orderBy, serverTimestamp } from 'firebase/firestore';
 import { db } from './services/firebase';
 import MainMenu from './components/MainMenu';
 import Sidebar from './components/Sidebar';
@@ -737,6 +737,18 @@ const App: React.FC = () => {
 
   const [activeMenu, setActiveMenu] = useState<'archivo' | 'vista' | 'ayuda' | null>(null);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [isVersionsModalOpen, setIsVersionsModalOpen] = useState(false);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [userVersionsList, setUserVersionsList] = useState<Array<{
+    username: string;
+    fullName: string;
+    profession: string;
+    cesfam: string;
+    appVersion: string;
+    platform: string;
+    lastConnectionMs: number;
+    isOnline: boolean;
+  }>>([]);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [isUpdateModalMinimized, setIsUpdateModalMinimized] = useState(false);
   const [isDownloadingUpdate, setIsDownloadingUpdate] = useState(false);
@@ -750,7 +762,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.5.8';
+  const APP_VERSION = '1.6.0';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -824,8 +836,17 @@ const App: React.FC = () => {
     setIsCloseConfirmOpen(true);
   }, []);
 
-  const handleConfirmCloseWindow = useCallback(() => {
+  const handleConfirmCloseWindow = useCallback(async () => {
     setIsCloseConfirmOpen(false);
+    try {
+      const currentUsername = loggedInUser?.username;
+      if (currentUsername) {
+        await Promise.race([
+          deleteDoc(doc(db, 'presence', currentUsername)).catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 400)),
+        ]);
+      }
+    } catch {}
     try {
       if ((window as any).pywebview?.api?.close_window) {
         (window as any).pywebview.api.close_window();
@@ -835,7 +856,7 @@ const App: React.FC = () => {
         window.close();
       }
     } catch {}
-  }, []);
+  }, [loggedInUser?.username]);
 
   useEffect(() => {
     const handleResize = () => setIsPhone(isPhoneDevice());
@@ -1384,6 +1405,141 @@ const App: React.FC = () => {
     setIsNotesOpen(false);
   }, [currentView]);
 
+  // Registrar la versión actual de Portal Médico y presencia activa al iniciar sesión / abrir la app
+  useEffect(() => {
+    if (!isAuthenticated || !loggedInUser?.username) return;
+    const platform = (window as any).pywebview ? 'Escritorio PC' : isPhoneDevice() ? 'Android' : 'Web';
+    const now = Date.now();
+    const versionPayload = {
+      appVersion: APP_VERSION,
+      platform,
+      lastConnectionAt: now,
+      lastSeenMs: now,
+      lastSeen: serverTimestamp(),
+      presenceStatus: 'online',
+      fullName: loggedInUser.fullName,
+      profession: loggedInUser.profession || '',
+      cesfam: loggedInUser.cesfam || '',
+    };
+    setDoc(doc(db, 'chat_users', loggedInUser.username), versionPayload, { merge: true }).catch(() => {});
+    setDoc(doc(db, 'presence', loggedInUser.username), versionPayload, { merge: true }).catch(() => {});
+  }, [isAuthenticated, loggedInUser?.username]);
+
+  const loadUserVersions = useCallback(async () => {
+    setVersionsLoading(true);
+    try {
+      const [chatUsersSnap, presenceSnap] = await Promise.all([
+        getDocs(collection(db, 'chat_users')),
+        getDocs(collection(db, 'presence')),
+      ]);
+
+      const now = Date.now();
+      const onlineMap = new Map<string, any>();
+      presenceSnap.forEach((d) => {
+        const data = d.data() as any;
+        let lastSeenMs = 0;
+        if (typeof data.lastSeenMs === 'number') lastSeenMs = data.lastSeenMs;
+        else if (data.lastSeen?.toMillis) lastSeenMs = data.lastSeen.toMillis();
+        else if (data.lastSeen?.seconds) lastSeenMs = data.lastSeen.seconds * 1000;
+        else if (typeof data.lastConnectionAt === 'number') lastSeenMs = data.lastConnectionAt;
+        if (lastSeenMs === 0 || now - lastSeenMs < 120 * 60 * 1000) {
+          onlineMap.set(d.id.toLowerCase(), { ...data, _lastSeenMs: lastSeenMs });
+        }
+      });
+
+      const chatUsersMap = new Map<string, any>();
+      chatUsersSnap.forEach((d) => {
+        chatUsersMap.set(d.id.toLowerCase(), { id: d.id, ...(d.data() as any) });
+      });
+
+      const mergedMap = new Map<string, {
+        username: string;
+        fullName: string;
+        profession: string;
+        cesfam: string;
+        appVersion: string;
+        platform: string;
+        lastConnectionMs: number;
+        isOnline: boolean;
+      }>();
+
+      // Seed with known users
+      users.forEach((u) => {
+        const key = u.username.toLowerCase();
+        mergedMap.set(key, {
+          username: u.username,
+          fullName: u.fullName,
+          profession: u.profession || '',
+          cesfam: u.cesfam || '',
+          appVersion: '',
+          platform: '',
+          lastConnectionMs: 0,
+          isOnline: false,
+        });
+      });
+
+      const getTimestampMs = (data: any): number => {
+        if (!data) return 0;
+        if (typeof data.lastConnectionAt === 'number') return data.lastConnectionAt;
+        if (typeof data.lastSeenMs === 'number') return data.lastSeenMs;
+        if (data.lastSeen?.toMillis) return data.lastSeen.toMillis();
+        if (data.lastSeen?.seconds) return data.lastSeen.seconds * 1000;
+        return 0;
+      };
+
+      chatUsersMap.forEach((data, key) => {
+        const existing = mergedMap.get(key);
+        const ts = getTimestampMs(data);
+        mergedMap.set(key, {
+          username: existing?.username || data.id || key,
+          fullName: existing?.fullName || data.fullName || data.id || key,
+          profession: existing?.profession || data.profession || '',
+          cesfam: existing?.cesfam || data.cesfam || '',
+          appVersion: data.appVersion || existing?.appVersion || '',
+          platform: data.platform || existing?.platform || '',
+          lastConnectionMs: Math.max(ts, existing?.lastConnectionMs || 0),
+          isOnline: onlineMap.has(key),
+        });
+      });
+
+      onlineMap.forEach((data, key) => {
+        const existing = mergedMap.get(key);
+        const ts = getTimestampMs(data);
+        mergedMap.set(key, {
+          username: existing?.username || key,
+          fullName: existing?.fullName || data.fullName || key,
+          profession: existing?.profession || data.profession || '',
+          cesfam: existing?.cesfam || data.cesfam || '',
+          appVersion: data.appVersion || existing?.appVersion || '',
+          platform: data.platform || existing?.platform || '',
+          lastConnectionMs: Math.max(ts, existing?.lastConnectionMs || 0),
+          isOnline: true,
+        });
+      });
+
+      const list = Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        const aHasVer = Boolean(a.appVersion);
+        const bHasVer = Boolean(b.appVersion);
+        if (aHasVer !== bHasVer) return aHasVer ? -1 : 1;
+        if (a.lastConnectionMs !== b.lastConnectionMs) return b.lastConnectionMs - a.lastConnectionMs;
+        return a.fullName.localeCompare(b.fullName);
+      });
+
+      setUserVersionsList(list);
+    } catch (err) {
+      console.error('Error al cargar versiones de usuarios:', err);
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [users]);
+
+  const handleOpenVersionsModal = useCallback(() => {
+    setActiveMenu(null);
+    setIsVersionsModalOpen(true);
+    loadUserVersions();
+  }, [loadUserVersions]);
+
   // Registrar la ficha clínica más reciente abierta por el usuario en presence y chat_users
   useEffect(() => {
     if (!isAuthenticated || !loggedInUser?.username) return;
@@ -1593,6 +1749,9 @@ const App: React.FC = () => {
 
   const handleLogout = () => {
     if (window.confirm("¿Seguro que desea cerrar sesión? Se borrarán los datos de la sesión actual.")) {
+      if (loggedInUser?.username) {
+        deleteDoc(doc(db, 'presence', loggedInUser.username)).catch(() => {});
+      }
       setIsAuthenticated(false);
       setLoggedInUser(null);
       setCurrentView('login');
@@ -3365,6 +3524,13 @@ const App: React.FC = () => {
                       Contactar a Soporte
                     </a>
                     <button
+                      onClick={handleOpenVersionsModal}
+                      className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2 font-medium text-slate-700 cursor-pointer"
+                    >
+                      <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                      Verificar versiones
+                    </button>
+                    <button
                       onClick={() => { setActiveMenu(null); setIsAboutModalOpen(true); }}
                       className="w-full text-left px-4 py-2 hover:bg-slate-100 flex items-center gap-2 font-medium text-slate-700 cursor-pointer"
                     >
@@ -4064,6 +4230,159 @@ const App: React.FC = () => {
                   </button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Verificar versiones de usuarios */}
+      {isVersionsModalOpen && (
+        <div
+          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4 animate-fadeIn font-sans"
+          onClick={() => setIsVersionsModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#1A1B26] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#2E303E] w-full max-w-2xl max-h-[82vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="bg-gradient-to-r from-sky-600 to-sky-700 px-5 py-4 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <svg className="w-5 h-5 text-white shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+                <div>
+                  <h2 className="text-sm font-bold leading-tight">Verificar versiones de Portal Médico</h2>
+                  <p className="text-[11px] text-sky-100 mt-0.5">
+                    Versión actual en este equipo: <span className="font-mono font-bold">v{APP_VERSION}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={loadUserVersions}
+                  disabled={versionsLoading}
+                  className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  title="Actualizar lista"
+                >
+                  <svg className={`w-3.5 h-3.5 ${versionsLoading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Actualizar
+                </button>
+                <button
+                  onClick={() => setIsVersionsModalOpen(false)}
+                  className="text-white/80 hover:text-white text-xl font-bold px-1.5 leading-none cursor-pointer"
+                  title="Cerrar"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
+            {/* Summary bar */}
+            <div className="px-5 py-2.5 bg-slate-50 dark:bg-[#13141E] border-b border-slate-200 dark:border-[#2E303E] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+              <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  Disponible: {userVersionsList.filter(u => u.isOnline).length}
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-slate-400"></span>
+                  Desconectado: {userVersionsList.filter(u => !u.isOnline).length}
+                </span>
+              </div>
+              <span className="text-slate-500 dark:text-slate-400">
+                Total usuarios: <strong className="text-slate-700 dark:text-slate-200">{userVersionsList.length}</strong>
+              </span>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#252736]">
+              {versionsLoading ? (
+                <div className="py-12 flex flex-col items-center justify-center text-slate-400 text-xs gap-2">
+                  <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+                  <span>Consultando versiones recientes...</span>
+                </div>
+              ) : userVersionsList.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-xs">
+                  No se encontraron registros de usuarios.
+                </div>
+              ) : (
+                userVersionsList.map((u) => {
+                  const isCurrentVersion = u.appVersion === APP_VERSION;
+                  const lastConnStr = u.lastConnectionMs
+                    ? new Date(u.lastConnectionMs).toLocaleString('es-CL', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Sin conexión registrada';
+
+                  return (
+                    <div
+                      key={u.username}
+                      className="px-5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/80 dark:hover:bg-[#222436] transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${u.isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                            title={u.isOnline ? 'Disponible' : 'Desconectado'}
+                          />
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {u.fullName}
+                          </p>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
+                              u.isOnline
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {u.isOnline ? 'Disponible' : 'Desconectado'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 pl-4">
+                          {[u.profession, u.cesfam, u.platform].filter(Boolean).join(' • ') || u.username}
+                          {' · '}
+                          <span className="text-slate-400 dark:text-slate-500">{lastConnStr}</span>
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        {u.appVersion ? (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg font-mono text-xs font-bold border ${
+                              isCurrentVersion
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800'
+                                : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800'
+                            }`}
+                          >
+                            v{u.appVersion}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700">
+                            Sin registro
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3 bg-slate-50 dark:bg-[#13141E] border-t border-slate-200 dark:border-[#2E303E] flex justify-end shrink-0">
+              <button
+                onClick={() => setIsVersionsModalOpen(false)}
+                className="px-5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs shadow-sm transition-colors cursor-pointer"
+              >
+                Cerrar
+              </button>
             </div>
           </div>
         </div>

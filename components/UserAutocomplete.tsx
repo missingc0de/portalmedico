@@ -1,7 +1,7 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { User } from '../types';
-import { users } from '../data/userData';
+import { ecicepProfessionals as users } from '../data/userData';
 
 interface UserAutocompleteProps {
   value: string;

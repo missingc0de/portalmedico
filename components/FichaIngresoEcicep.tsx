@@ -1773,6 +1773,10 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
       return colonIndex !== -1 ? `${str.substring(0, colonIndex)}.` : str;
     };
 
+    const nowEmpa = new Date();
+    const fechaEmpa = `${String(nowEmpa.getDate()).padStart(2, '0')}/${String(nowEmpa.getMonth() + 1).padStart(2, '0')}/${nowEmpa.getFullYear()}`;
+    actuacion += `EMPA REALIZADO EL ${fechaEmpa} EN INGRESO ECICEP.\n\n`;
+
     actuacion += `VALORACIÓN INTEGRAL:\n`;
     actuacion += `Ciclo vital individual: ${extractMacroTitle(formData.integralIndividual)}\n`;
     actuacion += `Ciclo vital familiar: ${extractMacroTitle(formData.integralFamiliar)}\n`;

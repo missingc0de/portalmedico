@@ -2,6 +2,8 @@
 // Runs continuously even when Firefox or the AVIS tab is minimized/in background.
 
 const BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-sync';
+const AGENDA_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-agenda';
+const COMMAND_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-command';
 const POLL_INTERVAL_MS = 400;
 
 let autoSync = true;
@@ -22,6 +24,97 @@ let lastData = {
 };
 let lastBroadcastSeq = -1;
 let lastSyncTime = 0;
+let lastAgenda = {
+  patients: [],
+  agendaDate: '',
+  updatedAt: 0,
+  pageUrl: '',
+};
+// Map<tabId, frameId> pointing directly to lista_consulta.cfm iframe
+const avisAgendaTabs = new Map();
+// Map<tabId, frameId> pointing directly to portada_hc.cfm iframe
+const avisPortadaTabs = new Map();
+
+const PORTADA_ACTIONS = new Set([
+  'prev_day',
+  'next_day',
+  'today',
+  'set_date',
+  'open_agenda',
+  'open_agrupal',
+  'open_rclinica',
+  'reload_agenda',
+]);
+
+const FOCUS_ACTIONS = new Set([
+  'open_hc',
+  'open_hc_admin',
+  'open_pendientes',
+  'open_sic',
+  'open_agenda',
+  'open_agrupal',
+  'open_rclinica',
+]);
+
+async function executeAvisCommand(command) {
+  if (!command || !command.action) return { executed: false };
+  const isPortadaCmd = PORTADA_ACTIONS.has(command.action);
+  const shouldFocus = FOCUS_ACTIONS.has(command.action);
+  const primaryMap = isPortadaCmd ? avisPortadaTabs : avisAgendaTabs;
+
+  // Build candidate list: registered frame first, then fallback to other map, then all open tabs
+  const candidates = [];
+  for (const [tabId, frameId] of primaryMap.entries()) {
+    candidates.push({ tabId, frameId });
+  }
+  const secondaryMap = isPortadaCmd ? avisAgendaTabs : avisPortadaTabs;
+  for (const [tabId] of secondaryMap.entries()) {
+    if (!candidates.some((c) => c.tabId === tabId)) {
+      candidates.push({ tabId, frameId: undefined });
+    }
+  }
+  if (candidates.length === 0) {
+    try {
+      const allTabs = await browser.tabs.query({});
+      for (const tab of allTabs) {
+        if (tab.id && tab.url && !tab.url.startsWith('about:') && !tab.url.startsWith('moz-extension:')) {
+          candidates.push({ tabId: tab.id, frameId: undefined });
+        }
+      }
+    } catch (_) {}
+  }
+
+  for (const { tabId, frameId } of candidates) {
+    try {
+      const tab = await browser.tabs.get(tabId);
+      if (!tab) {
+        avisAgendaTabs.delete(tabId);
+        avisPortadaTabs.delete(tabId);
+        continue;
+      }
+      if (shouldFocus) {
+        try {
+          await browser.tabs.update(tabId, { active: true });
+          if (tab.windowId !== undefined) {
+            await browser.windows.update(tab.windowId, { focused: true });
+          }
+        } catch (_) {}
+      }
+      const sendOpts = typeof frameId === 'number' ? { frameId } : undefined;
+      const resp = await browser.tabs.sendMessage(
+        tabId,
+        { type: 'AVIS_EXEC_COMMAND', command },
+        sendOpts
+      );
+      if (resp && resp.executed) {
+        return { executed: true, tabId, frameId };
+      }
+    } catch (_) {
+      // Do not permanently delete on transient frame reload
+    }
+  }
+  return { executed: false };
+}
 
 function isPortalConnected() {
   return bridgeConnected || portalWebTabs.size > 0;
@@ -30,12 +123,38 @@ function isPortalConnected() {
 // Map<tabId, { title: string, url: string, lastSeen: number }>
 const avisTabs = new Map();
 
-// Restore persisted settings
-browser.storage.local.get(['autoSync', 'syncEmpty']).then((res) => {
+// Restore persisted settings & last agenda
+browser.storage.local.get(['autoSync', 'syncEmpty', 'lastAgenda']).then((res) => {
   if (typeof res.autoSync === 'boolean') autoSync = res.autoSync;
   if (typeof res.syncEmpty === 'boolean') syncEmpty = res.syncEmpty;
+  if (res.lastAgenda && Array.isArray(res.lastAgenda.patients)) {
+    lastAgenda = res.lastAgenda;
+  }
   updateBadge();
 }).catch(() => {});
+
+async function pushAgendaToPortal(agendaPayload) {
+  // 1. Push to Portal Médico PC WebView bridge if running
+  try {
+    await fetch(AGENDA_BRIDGE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(agendaPayload),
+    });
+  } catch (_) {}
+
+  // 2. Push to all open Portal Médico Web tabs in Firefox
+  for (const tabId of Array.from(portalWebTabs)) {
+    try {
+      await browser.tabs.sendMessage(tabId, {
+        type: 'PORTAL_WEB_AGENDA',
+        payload: agendaPayload,
+      });
+    } catch (_) {
+      portalWebTabs.delete(tabId);
+    }
+  }
+}
 
 function updateBadge() {
   try {
@@ -157,11 +276,27 @@ async function pollPortalMedico() {
     if (wasDisconnected || prevActive !== syncActiveFromPortal) {
       updateBadge();
     }
+    if (wasDisconnected && lastAgenda && Array.isArray(lastAgenda.patients) && lastAgenda.patients.length > 0) {
+      pushAgendaToPortal(lastAgenda);
+    }
 
     if (autoSync && Boolean(data.active) && typeof data.seq === 'number' && data.seq > 0 && data.seq !== lastBroadcastSeq) {
       lastBroadcastSeq = data.seq;
       await pushToAvisTabs(data, false);
     }
+
+    // Check for any remote AVIS actions queued from Portal Médico PC (Mis Pacientes)
+    try {
+      const cmdResp = await fetch(COMMAND_BRIDGE_URL, { cache: 'no-store' });
+      if (cmdResp.ok) {
+        const cmdData = await cmdResp.json();
+        if (cmdData && Array.isArray(cmdData.commands) && cmdData.commands.length > 0) {
+          for (const cmd of cmdData.commands) {
+            await executeAvisCommand(cmd);
+          }
+        }
+      }
+    } catch (_) {}
   } catch (_) {
     if (bridgeConnected) {
       bridgeConnected = false;
@@ -177,6 +312,8 @@ browser.tabs.onRemoved.addListener((tabId) => {
   let changed = false;
   if (avisTabs.delete(tabId)) changed = true;
   if (portalWebTabs.delete(tabId)) changed = true;
+  avisAgendaTabs.delete(tabId);
+  avisPortadaTabs.delete(tabId);
   if (changed) updateBadge();
 });
 
@@ -188,8 +325,47 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     if (tabId) {
       portalWebTabs.add(tabId);
       updateBadge();
+      if (lastAgenda && Array.isArray(lastAgenda.patients) && lastAgenda.patients.length > 0) {
+        browser.tabs.sendMessage(tabId, {
+          type: 'PORTAL_WEB_AGENDA',
+          payload: lastAgenda,
+        }).catch(() => {});
+      }
     }
     return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'PORTAL_WEB_GET_AGENDA') {
+    return Promise.resolve({ ok: true, payload: lastAgenda });
+  }
+
+  if (msg.type === 'AVIS_PORTADA_READY') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    const frameId = sender && typeof sender.frameId === 'number' ? sender.frameId : 0;
+    if (tabId) avisPortadaTabs.set(tabId, frameId);
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'AVIS_AGENDA_UPDATE') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    const frameId = sender && typeof sender.frameId === 'number' ? sender.frameId : 0;
+    if (tabId) avisAgendaTabs.set(tabId, frameId);
+    const p = msg.payload || {};
+    if (Array.isArray(p.patients)) {
+      lastAgenda = {
+        patients: p.patients,
+        agendaDate: p.agendaDate || '',
+        updatedAt: p.updatedAt || Date.now(),
+        pageUrl: p.pageUrl || '',
+      };
+      browser.storage.local.set({ lastAgenda }).catch(() => {});
+      pushAgendaToPortal(lastAgenda);
+    }
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'PORTAL_WEB_COMMAND') {
+    return executeAvisCommand(msg.command || {});
   }
 
   if (msg.type === 'PORTAL_WEB_UPDATE') {

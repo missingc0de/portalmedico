@@ -45,7 +45,16 @@ export function setSharedGeneratorPatient(update: Partial<SharedGeneratorPatient
 export function clearSharedGeneratorPatient(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
-    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: {} }));
+    window.dispatchEvent(new CustomEvent(EVENT_NAME, {
+      detail: {
+        nombrePaciente: '',
+        rutPaciente: '',
+        direccion: '',
+        diagnostico: '',
+        fechaNacimiento: '',
+        edad: '',
+      }
+    }));
   } catch {}
 }
 

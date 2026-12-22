@@ -1,6 +1,14 @@
-import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { User } from '../types';
 import CertificadoMedicoForm from './CertificadoMedicoForm';
+import FormField from './FormField';
+import RutInput from './RutInput';
+import {
+  SharedGeneratorPatientData,
+  getSharedGeneratorPatient,
+  setSharedGeneratorPatient,
+  subscribeSharedGeneratorPatient,
+} from '../services/sharedGeneratorPatient';
 
 const OrdenLaboratorioForm = lazy(() => import('./OrdenLaboratorioForm'));
 const OrdenImagenologiaForm = lazy(() => import('./OrdenImagenologiaForm'));
@@ -34,6 +42,50 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
   const [activeDoc, setActiveDoc] = useState<DocWindowType>('certificado');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const [patientData, setPatientData] = useState<SharedGeneratorPatientData>(() => {
+    const shared = getSharedGeneratorPatient();
+    return {
+      nombrePaciente: shared.nombrePaciente || '',
+      rutPaciente: shared.rutPaciente || '',
+      edad: shared.edad || '',
+      direccion: shared.direccion || '',
+      diagnostico: shared.diagnostico || '',
+    };
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const shared = getSharedGeneratorPatient();
+    setPatientData({
+      nombrePaciente: shared.nombrePaciente || '',
+      rutPaciente: shared.rutPaciente || '',
+      edad: shared.edad || '',
+      direccion: shared.direccion || '',
+      diagnostico: shared.diagnostico || '',
+    });
+    const unsubscribe = subscribeSharedGeneratorPatient((updated) => {
+      setPatientData((prev) => ({
+        nombrePaciente: updated.nombrePaciente !== undefined ? updated.nombrePaciente : (prev.nombrePaciente || ''),
+        rutPaciente: updated.rutPaciente !== undefined ? updated.rutPaciente : (prev.rutPaciente || ''),
+        edad: updated.edad !== undefined ? updated.edad : (prev.edad || ''),
+        direccion: updated.direccion !== undefined ? updated.direccion : (prev.direccion || ''),
+        diagnostico: updated.diagnostico !== undefined ? updated.diagnostico : (prev.diagnostico || ''),
+      }));
+    });
+    return unsubscribe;
+  }, [isOpen]);
+
+  const handlePatientFieldChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const { name, value } = e.target;
+    setPatientData((prev) => ({ ...prev, [name]: value }));
+    setSharedGeneratorPatient({ [name]: value });
+  }, []);
+
+  const handlePatientRutChange = useCallback((value: string) => {
+    setPatientData((prev) => ({ ...prev, rutPaciente: value }));
+    setSharedGeneratorPatient({ rutPaciente: value });
+  }, []);
 
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
@@ -238,22 +290,111 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
         </button>
       </div>
 
-      {/* Contenido Formulario */}
-      <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-3">
-        <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">Cargando formulario...</div>}>
-          {activeDoc === 'certificado' && (
-            <CertificadoMedicoForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
-          )}
-          {activeDoc === 'laboratorio' && (
-            <OrdenLaboratorioForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
-          )}
-          {activeDoc === 'imagenes' && (
-            <OrdenImagenologiaForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
-          )}
-          {activeDoc === 'receta' && (
-            <RecetaMedicaForm onBackToMenu={onClose} loggedInUser={loggedInUser} />
-          )}
-        </Suspense>
+      {/* Contenido: Datos constantes del paciente + Formulario específico */}
+      <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-3 flex flex-col min-h-0">
+        <div className="w-full h-full bg-white p-2 rounded-xl border border-slate-200/90 shadow-sm flex flex-col gap-2 overflow-hidden">
+          {/* Datos constantes del paciente compartidos entre los 4 tipos de documento */}
+          <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-2.5 flex flex-col gap-2 shrink-0">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+              <div className="md:col-span-6">
+                <FormField
+                  label="Nombre completo"
+                  id="shared_nombrePaciente"
+                  name="nombrePaciente"
+                  value={patientData.nombrePaciente || ''}
+                  onChange={handlePatientFieldChange}
+                  placeholder="Ej: Juan Pérez González"
+                  inputClassName="!py-1.5 !px-2.5 text-xs"
+                  labelClassName="text-xs font-semibold text-slate-800 mb-1.5"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <RutInput
+                  label="RUT"
+                  id="shared_rutPaciente"
+                  name="rutPaciente"
+                  value={patientData.rutPaciente || ''}
+                  onChange={handlePatientRutChange}
+                  placeholder="Ej: 12.345.678-9"
+                  inputClassName="!py-1.5 !px-2.5 text-xs"
+                  labelClassName="block text-xs font-semibold text-slate-800 mb-1.5"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <FormField
+                  label="Edad"
+                  id="shared_edad"
+                  name="edad"
+                  value={patientData.edad || ''}
+                  onChange={handlePatientFieldChange}
+                  placeholder="Ej: 30 años"
+                  inputClassName="!py-1.5 !px-2.5 text-xs"
+                  labelClassName="text-xs font-semibold text-slate-800 mb-1.5"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <FormField
+                label="Dirección"
+                id="shared_direccion"
+                name="direccion"
+                value={patientData.direccion || ''}
+                onChange={handlePatientFieldChange}
+                placeholder="Ej: Calle Falsa 123, Coquimbo"
+                inputClassName="!py-1.5 !px-2.5 text-xs"
+                labelClassName="text-xs font-semibold text-slate-800 mb-1.5"
+              />
+              <FormField
+                label="Diagnóstico"
+                id="shared_diagnostico"
+                name="diagnostico"
+                value={patientData.diagnostico || ''}
+                onChange={handlePatientFieldChange}
+                placeholder="Ej: Hipertensión Arterial"
+                inputClassName="!py-1.5 !px-2.5 text-xs"
+                labelClassName="text-xs font-semibold text-slate-800 mb-1.5"
+              />
+            </div>
+          </section>
+
+          {/* Contenido específico según el tipo de documento seleccionado */}
+          <div className="flex-1 min-h-0 flex flex-col">
+            <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">Cargando formulario...</div>}>
+              {activeDoc === 'certificado' && (
+                <CertificadoMedicoForm
+                  onBackToMenu={onClose}
+                  loggedInUser={loggedInUser}
+                  hidePatientFields
+                  externalPatientData={patientData}
+                />
+              )}
+              {activeDoc === 'laboratorio' && (
+                <OrdenLaboratorioForm
+                  onBackToMenu={onClose}
+                  loggedInUser={loggedInUser}
+                  hidePatientFields
+                  externalPatientData={patientData}
+                />
+              )}
+              {activeDoc === 'imagenes' && (
+                <OrdenImagenologiaForm
+                  onBackToMenu={onClose}
+                  loggedInUser={loggedInUser}
+                  hidePatientFields
+                  externalPatientData={patientData}
+                />
+              )}
+              {activeDoc === 'receta' && (
+                <RecetaMedicaForm
+                  onBackToMenu={onClose}
+                  loggedInUser={loggedInUser}
+                  hidePatientFields
+                  externalPatientData={patientData}
+                />
+              )}
+            </Suspense>
+          </div>
+        </div>
       </div>
 
       {/* Overlay durante drag/move */}

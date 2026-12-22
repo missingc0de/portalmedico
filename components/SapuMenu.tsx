@@ -1,22 +1,13 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { 
-  Copy, 
-  Check, 
-  Clipboard, 
-  FileText, 
-  Sparkles,
-  Stethoscope,
+import React, { useState, useMemo, useEffect } from 'react';
+import {
   Search,
-  UserCheck,
-  Activity,
-  Pill,
-  ShieldAlert,
-  Trash2
+  Trash2,
+  Check,
+  X,
+  Stethoscope
 } from 'lucide-react';
 import { User } from '../types';
 import CopyButton from './CopyButton';
-import SmartAntecedentesTextarea from './SmartAntecedentesTextarea';
-import SmartFarmacosTextarea from './SmartFarmacosTextarea';
 
 interface SapuMenuProps {
   onBackToMenu: () => void;
@@ -236,183 +227,115 @@ export const PATHOLOGIES: Pathology[] = [
   }
 ];
 
+const getCategoryStyle = (category: string) => {
+  const cat = category.toLowerCase();
+  if (cat.includes('respiratorio')) {
+    return {
+      card: 'bg-sky-50/70 border-sky-200 border-l-4 border-l-sky-500 hover:bg-sky-50 hover:border-sky-300',
+      selected: 'bg-sky-100/90 border-sky-500 border-l-4 border-l-sky-600 shadow-xs ring-1 ring-sky-400/50',
+      badge: 'bg-sky-100 text-sky-800 border-sky-200',
+    };
+  }
+  if (cat.includes('digestivo')) {
+    return {
+      card: 'bg-amber-50/70 border-amber-200 border-l-4 border-l-amber-500 hover:bg-amber-50 hover:border-amber-300',
+      selected: 'bg-amber-100/90 border-amber-500 border-l-4 border-l-amber-600 shadow-xs ring-1 ring-amber-400/50',
+      badge: 'bg-amber-100 text-amber-800 border-amber-200',
+    };
+  }
+  if (cat.includes('dermatol') || cat.includes('alergia')) {
+    return {
+      card: 'bg-pink-50/70 border-pink-200 border-l-4 border-l-pink-500 hover:bg-pink-50 hover:border-pink-300',
+      selected: 'bg-pink-100/90 border-pink-500 border-l-4 border-l-pink-600 shadow-xs ring-1 ring-pink-400/50',
+      badge: 'bg-pink-100 text-pink-800 border-pink-200',
+    };
+  }
+  if (cat.includes('otorrino')) {
+    return {
+      card: 'bg-violet-50/70 border-violet-200 border-l-4 border-l-violet-500 hover:bg-violet-50 hover:border-violet-300',
+      selected: 'bg-violet-100/90 border-violet-500 border-l-4 border-l-violet-600 shadow-xs ring-1 ring-violet-400/50',
+      badge: 'bg-violet-100 text-violet-800 border-violet-200',
+    };
+  }
+  if (cat.includes('nefrouro')) {
+    return {
+      card: 'bg-yellow-50/70 border-yellow-200 border-l-4 border-l-yellow-500 hover:bg-yellow-50 hover:border-yellow-300',
+      selected: 'bg-yellow-100/90 border-yellow-500 border-l-4 border-l-yellow-600 shadow-xs ring-1 ring-yellow-400/50',
+      badge: 'bg-yellow-100 text-yellow-800 border-yellow-200',
+    };
+  }
+  if (cat.includes('cardiovascular')) {
+    return {
+      card: 'bg-rose-50/70 border-rose-200 border-l-4 border-l-rose-500 hover:bg-rose-50 hover:border-rose-300',
+      selected: 'bg-rose-100/90 border-rose-500 border-l-4 border-l-rose-600 shadow-xs ring-1 ring-rose-400/50',
+      badge: 'bg-rose-100 text-rose-800 border-rose-200',
+    };
+  }
+  if (cat.includes('musculoesquel')) {
+    return {
+      card: 'bg-indigo-50/70 border-indigo-200 border-l-4 border-l-indigo-500 hover:bg-indigo-50 hover:border-indigo-300',
+      selected: 'bg-indigo-100/90 border-indigo-500 border-l-4 border-l-indigo-600 shadow-xs ring-1 ring-indigo-400/50',
+      badge: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    };
+  }
+  if (cat.includes('traumatol')) {
+    return {
+      card: 'bg-orange-50/70 border-orange-200 border-l-4 border-l-orange-500 hover:bg-orange-50 hover:border-orange-300',
+      selected: 'bg-orange-100/90 border-orange-500 border-l-4 border-l-orange-600 shadow-xs ring-1 ring-orange-400/50',
+      badge: 'bg-orange-100 text-orange-800 border-orange-200',
+    };
+  }
+  return {
+    card: 'bg-emerald-50/70 border-emerald-200 border-l-4 border-l-emerald-500 hover:bg-emerald-50 hover:border-emerald-300',
+    selected: 'bg-emerald-100/90 border-emerald-500 border-l-4 border-l-emerald-600 shadow-xs ring-1 ring-emerald-400/50',
+    badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  };
+};
+
 export const SapuMenu: React.FC<SapuMenuProps> = () => {
-  // Campos de Identificación
-  const [edad, setEdad] = useState('');
-  const [sexo, setSexo] = useState<'Masculino' | 'Femenino' | ''>('');
-  const [tiempoValor, setTiempoValor] = useState('');
-  const [tiempoUnidad, setTiempoUnidad] = useState('días');
-  const [motivoConsulta, setMotivoConsulta] = useState('');
-
-  // Campos de Antecedentes, Fármacos, Alergias y Cirugías (Casillas marcables)
-  const [antecedentesChecked, setAntecedentesChecked] = useState(false);
-  const [antecedentesText, setAntecedentesText] = useState('');
-  const [farmacosChecked, setFarmacosChecked] = useState(false);
-  const [farmacosText, setFarmacosText] = useState('');
-  const [alergiasChecked, setAlergiasChecked] = useState(false);
-  const [alergiasText, setAlergiasText] = useState('');
-  const [cirugiasChecked, setCirugiasChecked] = useState(false);
-  const [cirugiasText, setCirugiasText] = useState('');
-
   // Campos de la Ficha Clínica
-  const [diagnosticosText, setDiagnosticosText] = useState('');
   const [anamnesisText, setAnamnesisText] = useState('');
   const [exploracionText, setExploracionText] = useState('');
   const [actuacionText, setActuacionText] = useState('');
-  const [prescripcionText, setPrescripcionText] = useState('');
   const [isUppercase, setIsUppercase] = useState<boolean>(false);
 
-  // Estado de la Barra de Búsqueda de Cuadros Frecuentes
+  // Búsqueda y Diagnósticos seleccionados
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedPathologies, setSelectedPathologies] = useState<Pathology[]>([]);
 
-  const [copiedStatus, setCopiedStatus] = useState<string | null>(null);
-
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Manejo de Edad (Máximo 3 dígitos)
-  const handleEdadChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/\D/g, '').slice(0, 3);
-    setEdad(val);
-  };
-
-  // Manejo de Tiempo de Evolución (Máximo 2 dígitos)
-  const handleTiempoValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/\D/g, '').slice(0, 2);
-    setTiempoValor(val);
-  };
-
-  // Coincidencias de texto para la Única Barra de Búsqueda
-  const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return [];
-    const norm = searchQuery.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    return PATHOLOGIES.filter(p => 
-      p.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(norm) ||
-      p.category.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(norm)
+  // Lista filtrada de todos los diagnósticos posibles
+  const filteredPathologies = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return PATHOLOGIES;
+    const norm = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return PATHOLOGIES.filter(p =>
+      p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(norm) ||
+      p.category.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(norm)
     );
   }, [searchQuery]);
 
-  // Generación dinámica de la Anamnesis según el formato requerido
-  const generateAnamnesisText = useCallback((customMotivo?: string) => {
-    const antecVal = antecedentesChecked ? (antecedentesText.trim() || 'Sí (especificar)') : 'Niega.';
-    const farmVal = farmacosChecked ? (farmacosText.trim() || 'Sí (especificar)') : 'Niega.';
-    const alergVal = alergiasChecked ? (alergiasText.trim() || 'Sí (especificar)') : 'Niega.';
-    const cirugVal = cirugiasChecked ? (cirugiasText.trim() || 'Sí (especificar)') : 'Niega.';
-
-    const sexoFormatted = sexo === 'Masculino' ? 'masculino' : sexo === 'Femenino' ? 'femenino' : '%masculino/femenino%';
-    const edadFormatted = edad ? `${edad} años` : '%edad%';
-    const tiempoFormatted = tiempoValor ? `${tiempoValor} ${tiempoUnidad}` : '%tiempo de evolución%';
-    
-    // Motivo de consulta trascrito SIEMPRE en minúscula
-    const rawMotivo = customMotivo || motivoConsulta;
-    const motivoFormatted = rawMotivo.trim() ? rawMotivo.trim().toLowerCase() : '%motivo de consulta%';
-
-    const introPatient = `Paciente ${sexoFormatted} de ${edadFormatted} consulta por cuadro de ${motivoFormatted} de ${tiempoFormatted} de evolución.`;
-
-    return `Antecedentes: ${antecVal}
-Fármacos: ${farmVal}
-Alergias: ${alergVal}
-Cirugías: ${cirugVal}
-
-${introPatient}`;
-  }, [antecedentesChecked, antecedentesText, farmacosChecked, farmacosText, alergiasChecked, alergiasText, cirugiasChecked, cirugiasText, sexo, edad, tiempoValor, tiempoUnidad, motivoConsulta]);
-
-  // Diagnósticos seleccionados (Multiselección)
-  const [selectedPathologies, setSelectedPathologies] = useState<Pathology[]>([]);
-  
-  // Estado para la configuración activa de fármacos seleccionados
-  // Mapa de drug.id -> { drug: DrugItem, cantidad: number, horas: number, dias: number }
-  const [activeDrugs, setActiveDrugs] = useState<Record<string, { drug: DrugItem; cantidad: number; horas: number; dias: number }>>({});
-  
-  const [isManualEdit, setIsManualEdit] = useState<boolean>(false);
-
-  // Formatear la cadena de fármacos activa en MAYÚSCULAS según el patrón requerido
-  const formatDrugString = useCallback((d: { drug: DrugItem; cantidad: number; horas: number; dias: number }) => {
-    const pSingular = d.drug.presentacion.replace(/S$/, '');
-    const pText = d.cantidad > 1 ? d.drug.presentacion : pSingular;
-    return `${d.drug.name} | ${d.drug.dosis} | ${d.drug.presentacion} | ${d.cantidad} ${pText} CADA ${d.horas} HORAS POR ${d.dias} DÍAS`;
-  }, []);
-
-  // Recalcular el texto completo de Prescripción cuando cambia activeDrugs
-  useEffect(() => {
-    const formattedLines = Object.values(activeDrugs).map(formatDrugString);
-    setPrescripcionText(formattedLines.join('\n'));
-  }, [activeDrugs, formatDrugString]);
-
-  // Conmutar fármaco seleccionado
-  const toggleSelectDrugItem = (drug: DrugItem) => {
-    setActiveDrugs(prev => {
-      const next = { ...prev };
-      if (next[drug.id]) {
-        delete next[drug.id];
-      } else {
-        next[drug.id] = {
-          drug,
-          cantidad: drug.defaultCantidad ?? 1,
-          horas: drug.defaultHoras ?? 8,
-          dias: drug.defaultDias ?? 5
-        };
-      }
-      return next;
-    });
-  };
-
-  // Modificar valores numéricos (# dosis, # horas, # días)
-  const updateDrugParam = (drugId: string, param: 'cantidad' | 'horas' | 'dias', val: number) => {
-    setActiveDrugs(prev => {
-      if (!prev[drugId]) return prev;
-      return {
-        ...prev,
-        [drugId]: {
-          ...prev[drugId],
-          [param]: Math.max(1, val)
-        }
-      };
-    });
-  };
-
-  // Función para agregar/quitar cuadros desde la barra de búsqueda
   const toggleSelectPathology = (pathology: Pathology) => {
-    const exists = selectedPathologies.some(p => p.id === pathology.id);
-    let updated: Pathology[];
+    setSelectedPathologies(prev => {
+      const exists = prev.some(p => p.id === pathology.id);
+      return exists ? prev.filter(p => p.id !== pathology.id) : [...prev, pathology];
+    });
+  };
 
-    if (exists) {
-      updated = selectedPathologies.filter(p => p.id !== pathology.id);
-    } else {
-      updated = [...selectedPathologies, pathology];
-
-      // Si exploración está vacía, cargar el examen físico del primero
-      if (!exploracionText.trim()) {
-        setExploracionText(pathology.exam);
-      }
+  // Reconstruir Anamnesis, Exploración y Actuación al cambiar los diagnósticos seleccionados
+  useEffect(() => {
+    if (selectedPathologies.length === 0) {
+      setAnamnesisText('');
+      setExploracionText('');
+      setActuacionText('');
+      return;
     }
 
-    setSelectedPathologies(updated);
-    setSearchQuery('');
-    setIsManualEdit(false);
-  };
+    setAnamnesisText(selectedPathologies.map(p => p.anamnesis).join('\n\n'));
+    setExploracionText(selectedPathologies.map(p => p.exam).join('\n\n'));
 
-  const removePathology = (id: string) => {
-    const updated = selectedPathologies.filter(p => p.id !== id);
-    setSelectedPathologies(updated);
-    setIsManualEdit(false);
-  };
-
-  // Reconstruir Actuación automáticamente cuando cambian los diagnósticos o la prescripción
-  useEffect(() => {
     const generalIndications: string[] = [];
     const alarmSigns: string[] = [];
 
-    // Si hay prescripción, formatearla o agregarla al inicio
-    if (prescripcionText.trim()) {
-      const prescLines = prescripcionText
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0)
-        .map(line => line.startsWith('-') ? line : `- ${line}`);
-      generalIndications.push(...prescLines);
-    }
-
-    // Procesar indicaciones de cada patología seleccionada
     selectedPathologies.forEach(p => {
       const lines = p.actuacion.split('\n');
       lines.forEach(line => {
@@ -420,16 +343,13 @@ ${introPatient}`;
         if (!trimmed) return;
 
         if (trimmed.toLowerCase().includes('signos de alarma')) {
-          // Extraer únicamente la parte del detalle sin el prefijo "signos de alarma"
           let detail = trimmed.replace(/^-\s*/, '');
           detail = detail.replace(/^signos de alarma\s*(inmediatos)?\s*:?\s*/i, '').trim();
-          // Quitar prefijos adicionales repetidos si existieran
           detail = detail.replace(/^signos de alarma\s*:?\s*/i, '').trim();
           if (detail && !alarmSigns.includes(detail)) {
             alarmSigns.push(detail);
           }
         } else {
-          // Indicación general
           const bullet = trimmed.startsWith('-') ? trimmed : `- ${trimmed}`;
           if (!generalIndications.includes(bullet)) {
             generalIndications.push(bullet);
@@ -439,468 +359,119 @@ ${introPatient}`;
     });
 
     let result = generalIndications.join('\n');
-
     if (alarmSigns.length > 0) {
       const combinedAlarm = `- Signos de alarma: ${alarmSigns.join(' ')}`;
       result = result ? `${result}\n${combinedAlarm}` : combinedAlarm;
     }
-
     setActuacionText(result);
-  }, [selectedPathologies, prescripcionText]);
+  }, [selectedPathologies]);
 
-  // Sincronización al modificar campos del formulario
-  useEffect(() => {
-    if (!isManualEdit) {
-      setAnamnesisText(generateAnamnesisText());
-    }
-  }, [generateAnamnesisText, isManualEdit]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setShowSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const handleCopySection = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedStatus(label);
-    setTimeout(() => setCopiedStatus(null), 2000);
-  };
-
-  // Función para resetear todo el formulario
+  // Función para resetear todo
   const handleClearAll = () => {
     if (window.confirm('¿Estás seguro de borrar todos los datos ingresados?')) {
-      setEdad('');
-      setSexo('');
-      setTiempoValor('');
-      setTiempoUnidad('días');
-      setMotivoConsulta('');
-      setAntecedentesChecked(false);
-      setAntecedentesText('');
-      setFarmacosChecked(false);
-      setFarmacosText('');
-      setAlergiasChecked(false);
-      setAlergiasText('');
-      setCirugiasChecked(false);
-      setCirugiasText('');
-      setDiagnosticosText('');
       setAnamnesisText('');
       setExploracionText('');
       setActuacionText('');
-      setPrescripcionText('');
       setSelectedPathologies([]);
-      setActiveDrugs({});
       setSearchQuery('');
-      setIsManualEdit(false);
     }
   };
 
   return (
-    <div className="w-full font-sans text-slate-800" ref={containerRef}>
-      
-      {/* REJILLA PRINCIPAL: IZQUIERDA (IDENTIFICACIÓN, ANTECEDENTES Y DIAGNÓSTICOS) - COLS 8/12 | DERECHA (ANAMNESIS, EXPLORACIÓN Y ACTUACIÓN) - COLS 4/12 */}
+    <div className="w-full font-sans text-slate-800">
+      {/* REJILLA PRINCIPAL: IZQUIERDA (BÚSQUEDA Y LISTADO DE DIAGNÓSTICOS) - COLS 8/12 | DERECHA (ANAMNESIS, EXPLORACIÓN Y ACTUACIÓN) - COLS 4/12 */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-        
-        {/* COLUMNA IZQUIERDA: IDENTIFICACIÓN, ANTECEDENTES, FÁRMACOS, ALERGIAS, CIRUGÍAS Y DIAGNÓSTICOS - COLS 8/12 (SCROLLEABLE) */}
-        <div className="lg:col-span-8 flex flex-col space-y-3 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto pr-1.5 custom-scrollbar pb-6">
 
-          {/* BLOQUE 1: IDENTIFICACIÓN (CON EDAD Y SEXO IGUAL A INGRESO ECICEP) */}
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm">
-            <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col gap-3">
-              <h3 className="text-lg font-semibold mb-1 text-sky-700 border-b border-sky-200 pb-2 flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-sky-600" />
-                <span>Identificación</span>
-              </h3>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* 1. EDAD (Estilo FormField de Ingreso ECICEP) */}
-                <div>
-                  <label htmlFor="edad" className="block text-sm font-medium text-slate-700 mb-1.5">
-                    Edad
-                  </label>
-                  <input
-                    id="edad"
-                    name="edad"
-                    type="text"
-                    value={edad}
-                    onChange={handleEdadChange}
-                    maxLength={3}
-                    placeholder="Edad en años..."
-                    className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none transition-colors duration-150 ease-in-out text-slate-800 placeholder-slate-400 placeholder:opacity-50 leading-normal font-sans text-sm !h-[42px]"
-                  />
-                </div>
+        {/* COLUMNA IZQUIERDA: BARRA DE BÚSQUEDA + TODOS LOS DIAGNÓSTICOS LISTADOS */}
+        <div className="lg:col-span-8 flex flex-col lg:h-[calc(100vh-140px)]">
+          <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden">
+            <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
 
-                {/* 2. SEXO (Estilo radio group de Ingreso ECICEP) */}
-                <div className="mb-1">
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Sexo:</label>
-                  <div className="flex items-center space-x-6 h-[42px]">
-                    <label className="flex items-center text-sm cursor-pointer select-none text-slate-800 font-medium">
-                      <input
-                        type="radio"
-                        name="sexo"
-                        value="Masculino"
-                        checked={sexo === 'Masculino'}
-                        onChange={() => setSexo('Masculino')}
-                        className="mr-2 text-sky-600 focus:ring-sky-500 h-4 w-4 border-slate-300 cursor-pointer"
-                      />
-                      <span>Masculino</span>
-                    </label>
-
-                    <label className="flex items-center text-sm cursor-pointer select-none text-slate-800 font-medium">
-                      <input
-                        type="radio"
-                        name="sexo"
-                        value="Femenino"
-                        checked={sexo === 'Femenino'}
-                        onChange={() => setSexo('Femenino')}
-                        className="mr-2 text-sky-600 focus:ring-sky-500 h-4 w-4 border-slate-300 cursor-pointer"
-                      />
-                      <span>Femenino</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. EVOLUCIÓN */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Evolución</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={tiempoValor}
-                    onChange={handleTiempoValorChange}
-                    maxLength={2}
-                    placeholder="00"
-                    className="w-20 h-[42px] px-3 text-center bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm font-semibold shrink-0"
-                  />
-                  <select
-                    value={tiempoUnidad}
-                    onChange={(e) => setTiempoUnidad(e.target.value)}
-                    className="flex-1 h-[42px] px-3 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm font-medium"
-                  >
-                    <option value="horas">horas</option>
-                    <option value="días">días</option>
-                    <option value="semanas">semanas</option>
-                    <option value="meses">meses</option>
-                    <option value="años">años</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* 4. MOTIVO DE CONSULTA */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Motivo de consulta</label>
-                <input
-                  type="text"
-                  value={motivoConsulta}
-                  onChange={(e) => {
-                    setMotivoConsulta(e.target.value);
-                    setIsManualEdit(false);
-                  }}
-                  placeholder="Ej. odinofagia, cefalea..."
-                  className="w-full h-[42px] px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm placeholder-slate-400 placeholder:opacity-50"
-                />
-              </div>
-            </section>
-          </div>
-
-          {/* BLOQUE 2: ANTECEDENTES, FÁRMACOS, ALERGIAS Y CIRUGÍAS */}
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm">
-            <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col gap-3">
-              <h3 className="text-lg font-semibold mb-1 text-sky-700 border-b border-sky-200 pb-2 flex items-center gap-2">
-                <Activity className="w-5 h-5 text-sky-600" />
-                <span>Antecedentes, Fármacos & Alertas</span>
-              </h3>
-
-              <div className="flex flex-col gap-2.5 justify-between">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <label className={`h-[42px] px-3.5 bg-white border rounded-lg shadow-sm flex items-center gap-2 cursor-pointer select-none transition-all ${
-                    antecedentesChecked ? 'border-sky-500 bg-sky-50/70 text-sky-900 font-semibold' : 'border-slate-300 text-slate-700 font-medium hover:border-sky-300'
-                  }`}>
-                    <input
-                      type="checkbox"
-                      checked={antecedentesChecked}
-                      onChange={(e) => setAntecedentesChecked(e.target.checked)}
-                      className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer shrink-0"
-                    />
-                    <span className="text-sm truncate">Antecedentes</span>
-                  </label>
-
-                  <label className={`h-[42px] px-3.5 bg-white border rounded-lg shadow-sm flex items-center gap-2 cursor-pointer select-none transition-all ${
-                    farmacosChecked ? 'border-sky-500 bg-sky-50/70 text-sky-900 font-semibold' : 'border-slate-300 text-slate-700 font-medium hover:border-sky-300'
-                  }`}>
-                    <input
-                      type="checkbox"
-                      checked={farmacosChecked}
-                      onChange={(e) => setFarmacosChecked(e.target.checked)}
-                      className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer shrink-0"
-                    />
-                    <span className="text-sm truncate">Fármacos</span>
-                  </label>
-
-                  <label className={`h-[42px] px-3.5 bg-white border rounded-lg shadow-sm flex items-center gap-2 cursor-pointer select-none transition-all ${
-                    alergiasChecked ? 'border-sky-500 bg-sky-50/70 text-sky-900 font-semibold' : 'border-slate-300 text-slate-700 font-medium hover:border-sky-300'
-                  }`}>
-                    <input
-                      type="checkbox"
-                      checked={alergiasChecked}
-                      onChange={(e) => setAlergiasChecked(e.target.checked)}
-                      className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer shrink-0"
-                    />
-                    <span className="text-sm truncate">Alergias</span>
-                  </label>
-
-                  <label className={`h-[42px] px-3.5 bg-white border rounded-lg shadow-sm flex items-center gap-2 cursor-pointer select-none transition-all ${
-                    cirugiasChecked ? 'border-sky-500 bg-sky-50/70 text-sky-900 font-semibold' : 'border-slate-300 text-slate-700 font-medium hover:border-sky-300'
-                  }`}>
-                    <input
-                      type="checkbox"
-                      checked={cirugiasChecked}
-                      onChange={(e) => setCirugiasChecked(e.target.checked)}
-                      className="h-4 w-4 text-sky-600 border-slate-300 rounded focus:ring-sky-500 cursor-pointer shrink-0"
-                    />
-                    <span className="text-sm truncate">Cirugías</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* INPUTS ESPECÍFICOS CUANDO SE MARCA 'SÍ' */}
-              {antecedentesChecked && (
-                <div className="animate-fadeIn mt-1">
-                  <SmartAntecedentesTextarea
-                    label="Detalle de Antecedentes"
-                    id="sapu_antecedentes"
-                    value={antecedentesText}
-                    onChange={setAntecedentesText}
-                    rows={2}
-                    placeholder="Escribe @ para buscar (HTA, DM2, Asma)..."
-                  />
-                </div>
-              )}
-
-              {farmacosChecked && (
-                <div className="animate-fadeIn mt-1">
-                  <SmartFarmacosTextarea
-                    label="Detalle de Fármacos"
-                    id="sapu_farmacos"
-                    value={farmacosText}
-                    onChange={setFarmacosText}
-                    rows={2}
-                    placeholder="Escribe @ para buscar en arsenal APS..."
-                  />
-                </div>
-              )}
-
-              {alergiasChecked && (
-                <div className="animate-fadeIn mt-1">
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Detalle de Alergias</label>
-                  <input
-                    type="text"
-                    value={alergiasText}
-                    onChange={(e) => setAlergiasText(e.target.value)}
-                    placeholder="Especifica alergias (ej. Penicilina, AINEs)..."
-                    className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm h-[42px]"
-                  />
-                </div>
-              )}
-
-              {cirugiasChecked && (
-                <div className="animate-fadeIn mt-1">
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Detalle de Cirugías</label>
-                  <input
-                    type="text"
-                    value={cirugiasText}
-                    onChange={(e) => setCirugiasText(e.target.value)}
-                    placeholder="Especifica cirugías previas y fecha aprox..."
-                    className="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm h-[42px]"
-                  />
-                </div>
-              )}
-
-            </section>
-          </div>
-
-          {/* BLOQUE 3: DIAGNÓSTICOS (DOBLE FRAME) */}
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm">
-            <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 relative flex flex-col gap-3">
-              <div className="flex justify-between items-center mb-0.5 pb-2 border-b border-sky-200">
-                <h3 className="text-lg font-semibold text-sky-700 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-sky-600" />
-                  <span>Diagnósticos (Cuadros Frecuentes SAPU)</span>
-                </h3>
-                {selectedPathologies.length > 0 && (
-                  <span className="text-xs bg-sky-100 text-sky-800 font-bold px-2.5 py-1 rounded-full border border-sky-300">
-                    {selectedPathologies.length} seleccionado(s)
-                  </span>
-                )}
-              </div>
-
-              {/* LISTADO DE DIAGNÓSTICOS SELECCIONADOS */}
-              {selectedPathologies.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-1">
-                  {selectedPathologies.map(p => (
-                    <span
-                      key={p.id}
-                      className="inline-flex items-center gap-1.5 bg-sky-50 text-sky-900 border border-sky-300 px-2.5 py-1.5 rounded-md text-xs font-bold shadow-xs"
-                    >
-                      <span>{p.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => removePathology(p.id)}
-                        className="hover:bg-sky-200 text-sky-700 hover:text-sky-900 rounded p-0.5 font-black text-xs leading-none"
-                        title="Quitar diagnóstico"
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* BARRA DE BÚSQUEDA DE CUADROS FRECUENTES */}
-              <div className="relative">
+              {/* Barra de búsqueda */}
+              <div className="shrink-0 space-y-2">
                 <div className="relative flex items-center">
                   <Search className="w-5 h-5 absolute left-3.5 text-slate-400 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar y seleccionar uno o más diagnósticos (ej. esguince, rinofaringitis, NAC, itu)..."
-                    className="w-full pl-10 pr-4 py-2.5 h-[42px] bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 font-sans text-sm placeholder-slate-400"
+                    placeholder="Buscar diagnóstico o categoría (ej. rinofaringitis, esguince, NAC, ITU, lumbago)..."
+                    className="w-full pl-10 pr-10 py-2.5 h-[44px] bg-white border border-slate-300 rounded-lg shadow-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none text-slate-800 font-sans text-sm placeholder-slate-400"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-3 text-slate-400 hover:text-slate-600 p-1 rounded cursor-pointer"
+                      title="Limpiar búsqueda"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
-                {/* LISTA DE COINCIDENCIAS AL BUSCAR */}
-                {searchQuery.trim().length > 0 && (
-                  <div className="mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden max-h-60 overflow-y-auto custom-scrollbar divide-y divide-slate-100 z-10 relative">
-                    {searchResults.map((p) => {
-                      const isSelected = selectedPathologies.some(item => item.id === p.id);
-                      return (
-                        <div
-                          key={p.id}
-                          onClick={() => toggleSelectPathology(p)}
-                          className={`px-3.5 py-2.5 cursor-pointer flex justify-between items-center transition-colors text-xs ${
-                            isSelected ? 'bg-sky-50 text-sky-900 font-bold' : 'hover:bg-slate-50 text-slate-800'
-                          }`}
-                        >
-                          <div>
-                            <span className="font-bold text-sm">{p.name}</span>
-                            <span className="ml-2 text-xs text-slate-400 font-medium">({p.category})</span>
-                          </div>
-                          <span className={`text-xs font-bold px-2.5 py-1 rounded border transition-colors ${
-                            isSelected 
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300' 
-                              : 'bg-sky-50 text-sky-600 border-sky-200 hover:bg-sky-600 hover:text-white'
-                          }`}>
-                            {isSelected ? '✓ Seleccionado' : '+ Agregar'}
+                <div className="flex items-center justify-between text-xs text-slate-500 px-0.5">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Stethoscope className="w-3.5 h-3.5 text-sky-600" />
+                    Mostrando <strong className="text-slate-700">{filteredPathologies.length}</strong> de {PATHOLOGIES.length} diagnósticos
+                  </span>
+                  {selectedPathologies.length > 0 && (
+                    <span className="bg-sky-100 text-sky-800 font-bold px-2.5 py-0.5 rounded-full border border-sky-300">
+                      {selectedPathologies.length} seleccionado(s)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Listado completo de diagnósticos posibles */}
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-1.5">
+                {filteredPathologies.length > 0 ? (
+                  filteredPathologies.map((p) => {
+                    const isSelected = selectedPathologies.some(item => item.id === p.id);
+                    const catStyle = getCategoryStyle(p.category);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => toggleSelectPathology(p)}
+                        className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 cursor-pointer text-slate-800 ${
+                          isSelected ? catStyle.selected : catStyle.card
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 flex items-center gap-2.5 flex-wrap">
+                          <span className="font-semibold text-sm">{p.name}</span>
+                          <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${catStyle.badge}`}>
+                            {p.category}
                           </span>
                         </div>
-                      );
-                    })}
-                    {searchResults.length === 0 && (
-                      <div className="p-3.5 text-center text-sm text-slate-400">
-                        No se encontraron cuadros coincidentes con "{searchQuery}".
-                      </div>
-                    )}
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md border transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                              : 'bg-white/90 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              Seleccionado
+                            </>
+                          ) : (
+                            'Seleccionar'
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="py-12 text-center text-sm text-slate-400">
+                    No se encontraron diagnósticos que coincidan con "{searchQuery}".
                   </div>
                 )}
               </div>
+
             </section>
           </div>
-
-          {/* BLOQUE PRESCRIPCIÓN (DOBLE FRAME) */}
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm">
-            <section className="bg-[#F8FAFC] rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
-              <h3 className="text-lg font-semibold border-b border-sky-200 pb-2 text-sky-700 flex items-center gap-2">
-                <Pill className="w-5 h-5 text-violet-600" />
-                <span>Prescripción</span>
-              </h3>
-
-              {/* SUGERENCIAS DE FÁRMACOS SEGÚN DIAGNÓSTICOS SELECCIONADOS */}
-              {selectedPathologies.some(p => p.farmacos && p.farmacos.length > 0) && (
-                <div className="space-y-2 bg-violet-50/50 p-3 rounded-lg border border-violet-100">
-                  <span className="text-xs font-bold text-violet-900 block">
-                    Fármacos sugeridos (selecciona y ajusta dosis):
-                  </span>
-                  <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                    {selectedPathologies.flatMap(p => p.farmacos || []).map((drug) => {
-                      const activeConfig = activeDrugs[drug.id];
-                      const isChecked = !!activeConfig;
-                      return (
-                        <div
-                          key={drug.id}
-                          className={`p-2 rounded-lg border transition-all ${
-                            isChecked 
-                              ? 'bg-violet-100/80 border-violet-300 text-violet-950 shadow-xs' 
-                              : 'bg-white border-slate-200 hover:border-violet-200 text-slate-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <label className="flex items-center gap-2 cursor-pointer select-none font-bold text-xs">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => toggleSelectDrugItem(drug)}
-                                className="w-4 h-4 text-violet-600 rounded border-slate-300 focus:ring-violet-500 cursor-pointer shrink-0"
-                              />
-                              <span className="uppercase tracking-wide">
-                                {drug.name} | {drug.dosis} | {drug.presentacion}
-                              </span>
-                            </label>
-                          </div>
-
-                          {/* CONTROLES NUMÉRICOS SI ESTÁ SELECCIONADO */}
-                          {isChecked && (
-                            <div className="mt-1.5 pt-1.5 border-t border-violet-200/60 flex flex-wrap items-center gap-2 text-xs text-slate-800 animate-fadeIn">
-                              <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded border border-violet-200">
-                                <span className="font-bold text-violet-900">Cant:</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={activeConfig.cantidad}
-                                  onChange={e => updateDrugParam(drug.id, 'cantidad', parseInt(e.target.value) || 1)}
-                                  className="w-10 text-center font-bold bg-slate-50 border border-slate-300 rounded text-xs outline-none focus:border-violet-500 h-7"
-                                />
-                              </div>
-
-                              <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded border border-violet-200">
-                                <span className="font-bold text-violet-900">Cada:</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={activeConfig.horas}
-                                  onChange={e => updateDrugParam(drug.id, 'horas', parseInt(e.target.value) || 1)}
-                                  className="w-10 text-center font-bold bg-slate-50 border border-slate-300 rounded text-xs outline-none focus:border-violet-500 h-7"
-                                />
-                                <span className="text-xs text-slate-500 font-bold">hrs</span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded border border-violet-200">
-                                <span className="font-bold text-violet-900">Por:</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  value={activeConfig.dias}
-                                  onChange={e => updateDrugParam(drug.id, 'dias', parseInt(e.target.value) || 1)}
-                                  className="w-10 text-center font-bold bg-slate-50 border border-slate-300 rounded text-xs outline-none focus:border-violet-500 h-7"
-                                />
-                                <span className="text-xs text-slate-500 font-bold">días</span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </section>
-          </div>
-
         </div>
 
         {/* COLUMNA DERECHA: FIJA CON RESUMEN Y BOTÓN BORRAR TODO EN BLOQUE APARTE DEBAJO */}
@@ -933,10 +504,7 @@ ${introPatient}`;
                     id="anamnesisText"
                     name="anamnesisText"
                     value={isUppercase ? anamnesisText.toUpperCase() : anamnesisText}
-                    onChange={e => {
-                      setIsManualEdit(true);
-                      setAnamnesisText(e.target.value);
-                    }}
+                    onChange={e => setAnamnesisText(e.target.value)}
                     placeholder="Anamnesis del paciente..."
                     className="flex-1 w-full p-1.5 py-1 bg-white border border-slate-300 rounded-md shadow-sm custom-scrollbar text-[10.5px] text-slate-800 font-mono outline-none focus:ring-1 focus:ring-sky-500 focus:border-sky-500 resize-none"
                   />
@@ -975,7 +543,7 @@ ${introPatient}`;
             </div>
           </div>
 
-          {/* Bloque Aparte para el Botón de Borrar Todo EN MAYÚSCULAS, ROJO CON LETRAS BLANCAS E ÍCONO DE BASURERO */}
+          {/* Bloque Aparte para el Botón de Borrar Todo */}
           <div className="bg-white p-2.5 rounded-xl border border-slate-200/90 shadow-sm flex-shrink-0">
             <button
               type="button"
@@ -989,16 +557,6 @@ ${introPatient}`;
         </div>
 
       </div>
-
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(-4px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .animate-fadeIn {
-          animation: fadeIn 0.15s ease-out forwards;
-        }
-      `}</style>
     </div>
   );
 };

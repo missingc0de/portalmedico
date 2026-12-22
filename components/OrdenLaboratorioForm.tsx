@@ -7,7 +7,7 @@ import { generateOrdenLaboratorioPdf } from '../services/pdfGenerator';
 import { labTestDetails } from '../data/labTestData';
 import { useFormLocalStorage } from '../hooks/useFormLocalStorage';
 import { Trash2 } from 'lucide-react';
-import { getSharedGeneratorPatient, setSharedGeneratorPatient, subscribeSharedGeneratorPatient, clearSharedGeneratorPatient } from '../services/sharedGeneratorPatient';
+import { SharedGeneratorPatientData, getSharedGeneratorPatient, setSharedGeneratorPatient, subscribeSharedGeneratorPatient, clearSharedGeneratorPatient } from '../services/sharedGeneratorPatient';
 
 // ... existing helpers ...
 
@@ -85,7 +85,7 @@ const initialFormData: OrdenLaboratorioFormData = {
   prevision: 'DESCONOCIDO',
   direccion: '',
   telefono: '',
-  diagnostico: 'CONTROL GENERAL DE SALUD DE RUTINA DE SUBPOBLACIONES DEFINIDAS',
+  diagnostico: '',
   programaSalud: '--- NO DISPONIBLE ---',
   laboratorioNombre: '--- NO DISPONIBLE ---',
   laboratorioTipo: 'EXTERNO',
@@ -99,23 +99,30 @@ const initialFormData: OrdenLaboratorioFormData = {
 interface OrdenLaboratorioFormProps {
   onBackToMenu: () => void;
   loggedInUser: User | null;
+  hidePatientFields?: boolean;
+  externalPatientData?: SharedGeneratorPatientData;
 }
 
-const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMenu, loggedInUser }) => {
+const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({
+  onBackToMenu,
+  loggedInUser,
+  hidePatientFields = false,
+  externalPatientData,
+}) => {
   const [formData, setFormData] = useFormLocalStorage<OrdenLaboratorioFormData>('local_OrdenLaboratorioForm', initialFormData);
   const [status, setStatus] = useState<FormStatus>(FormStatus.Idle);
 
-  // Sync from shared patient store
+  // Sync from shared patient store (shared always takes priority when set)
   useEffect(() => {
     const shared = getSharedGeneratorPatient();
     setFormData(prev => ({
       ...prev,
-      nombrePaciente: prev.nombrePaciente || shared.nombrePaciente || '',
-      rutPaciente: prev.rutPaciente || shared.rutPaciente || '',
-      direccion: prev.direccion || shared.direccion || '',
-      diagnostico: prev.diagnostico || shared.diagnostico || '',
-      fechaNacimiento: prev.fechaNacimiento || shared.fechaNacimiento || '',
-      edad: prev.edad || shared.edad || '',
+      nombrePaciente: shared.nombrePaciente !== undefined ? shared.nombrePaciente : prev.nombrePaciente,
+      rutPaciente: shared.rutPaciente !== undefined ? shared.rutPaciente : prev.rutPaciente,
+      direccion: shared.direccion !== undefined ? shared.direccion : prev.direccion,
+      diagnostico: shared.diagnostico !== undefined ? shared.diagnostico : prev.diagnostico,
+      fechaNacimiento: shared.fechaNacimiento !== undefined ? shared.fechaNacimiento : prev.fechaNacimiento,
+      edad: shared.edad !== undefined ? shared.edad : prev.edad,
     }));
 
     const unsubscribe = subscribeSharedGeneratorPatient((updated) => {
@@ -139,8 +146,9 @@ const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMen
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Calculate age in years automatically
+  // Calculate age in years automatically (only when using standalone fechaNacimiento field)
   useEffect(() => {
+    if (hidePatientFields) return;
     if (formData.fechaNacimiento) {
       const calculatedAge = calculateAgeInYears(formData.fechaNacimiento);
       if (calculatedAge && calculatedAge !== formData.edad) {
@@ -148,7 +156,7 @@ const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMen
         setSharedGeneratorPatient({ edad: calculatedAge });
       }
     }
-  }, [formData.fechaNacimiento, formData.edad, setFormData]);
+  }, [hidePatientFields, formData.fechaNacimiento, formData.edad, setFormData]);
 
   // Calculate NHC from RUTPaciente
   useEffect(() => {
@@ -318,7 +326,19 @@ const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMen
     }
     setStatus(FormStatus.Generating);
     try {
-      await generateOrdenLaboratorioPdf(formData, loggedInUser);
+      const rutVal = externalPatientData ? (externalPatientData.rutPaciente || '') : formData.rutPaciente;
+      const payload: OrdenLaboratorioFormData = externalPatientData
+        ? {
+            ...formData,
+            nombrePaciente: externalPatientData.nombrePaciente || '',
+            rutPaciente: rutVal,
+            nhcPaciente: rutVal.replace(/[^0-9Kk]/g, ''),
+            edad: externalPatientData.edad || '',
+            direccion: externalPatientData.direccion || '',
+            diagnostico: externalPatientData.diagnostico || '',
+          }
+        : formData;
+      await generateOrdenLaboratorioPdf(payload, loggedInUser);
       setStatus(FormStatus.Idle);
     } catch (error) {
       console.error("Error generating PDF:", error);
@@ -336,9 +356,10 @@ const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMen
   };
 
   return (
-    <div className="w-full h-full bg-white p-2 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between overflow-hidden gap-1.5 text-xs font-sans">
+    <div className={hidePatientFields ? 'w-full h-full flex flex-col justify-between overflow-hidden gap-1.5 text-xs font-sans' : 'w-full h-full bg-white p-2 rounded-xl border border-slate-200/90 shadow-xs flex flex-col justify-between overflow-hidden gap-1.5 text-xs font-sans'}>
       <form onSubmit={(e) => e.preventDefault()} className="flex flex-col h-full gap-1.5 overflow-hidden justify-between">
         {/* SECTION 1: DATOS DEL PACIENTE (2 REGLONES) */}
+        {!hidePatientFields && (
         <section className="bg-[#F8FAFC] rounded-xl shadow-2xs border border-slate-200 p-2.5 flex flex-col gap-2 shrink-0">
           <div className="grid grid-cols-12 gap-2">
             <div className="col-span-12 md:col-span-6">
@@ -407,6 +428,7 @@ const OrdenLaboratorioForm: React.FC<OrdenLaboratorioFormProps> = ({ onBackToMen
             </div>
           </div>
         </section>
+        )}
 
         {/* SECTION 2: SOLICITUD DE EXÁMENES (DEBAJO) */}
         <section className="bg-[#F8FAFC] rounded-xl shadow-2xs border border-slate-200 p-2.5 flex flex-col gap-2 flex-1 min-h-0 relative">
