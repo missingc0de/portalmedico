@@ -138,17 +138,66 @@ const normalizeText = (text: string) => {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 };
 
+const MSN_EMOTICONS: Array<{ code: string; emoji: string; label: string; pattern: RegExp }> = [
+  { code: ':)', emoji: '🙂', label: 'Sonrisa', pattern: /:\)/g },
+  { code: ':D', emoji: '😃', label: 'Carcajada', pattern: /:D/g },
+  { code: ';)', emoji: '😉', label: 'Guiño', pattern: /;\)/g },
+  { code: ':\'(', emoji: '😢', label: 'Llorando', pattern: /:'\(/g },
+  { code: ':(', emoji: '🙁', label: 'Triste', pattern: /:\(/g },
+  { code: ':P', emoji: '😛', label: 'Lengua', pattern: /:P\b/gi },
+  { code: '(H)', emoji: '😎', label: 'Cool', pattern: /\(H\)/gi },
+  { code: ':@', emoji: '😡', label: 'Enojado', pattern: /:@/g },
+  { code: ':$', emoji: '😳', label: 'Sonrojado', pattern: /:\$/g },
+  { code: ':S', emoji: '😖', label: 'Confundido', pattern: /:S\b/gi },
+  { code: ':O', emoji: '😮', label: 'Sorprendido', pattern: /(^|\s):O\b/gi },
+  { code: ':|', emoji: '😐', label: 'Serio', pattern: /:\|/g },
+  { code: '|-)', emoji: '😴', label: 'Con sueño', pattern: /\|-\)/g },
+  { code: '(6)', emoji: '😈', label: 'Diablito', pattern: /\(6\)/g },
+  { code: '(A)', emoji: '😇', label: 'Angelito', pattern: /\(A\)/gi },
+  { code: '(L)', emoji: '❤️', label: 'Corazón', pattern: /\(L\)/gi },
+  { code: '(U)', emoji: '💔', label: 'Corazón roto', pattern: /\(U\)/gi },
+  { code: '(K)', emoji: '💋', label: 'Beso', pattern: /\(K\)/gi },
+  { code: '({)', emoji: '🤗', label: 'Abrazo', pattern: /\(\{\)|\(\}\)/g },
+  { code: '(Y)', emoji: '👍', label: 'Pulgar arriba', pattern: /\(Y\)/gi },
+  { code: '(N)', emoji: '👎', label: 'Pulgar abajo', pattern: /\(N\)/gi },
+  { code: '(h5)', emoji: '🙌', label: 'Choca esos cinco', pattern: /\(h5\)/gi },
+  { code: '(yn)', emoji: '🤞', label: 'Dedos cruzados', pattern: /\(yn\)/gi },
+  { code: '(8)', emoji: '🎵', label: 'Música', pattern: /\(8\)/g },
+  { code: 'k9', emoji: '🐶', label: 'Perrito (K9)', pattern: /\(k9\)|\(&\)|\bk9\b/gi },
+  { code: '(@)', emoji: '🐱', label: 'Gatito', pattern: /\(@\)/g },
+  { code: '(C)', emoji: '☕', label: 'Café', pattern: /\(C\)/gi },
+  { code: '(B)', emoji: '🍺', label: 'Cerveza', pattern: /\(B\)/gi },
+  { code: '(D)', emoji: '🍸', label: 'Cóctel', pattern: /\(D\)/gi },
+  { code: '(pi)', emoji: '🍕', label: 'Pizza', pattern: /\(pi\)/gi },
+  { code: '(^)', emoji: '🎂', label: 'Torta', pattern: /\(\^\)/g },
+  { code: '(G)', emoji: '🎁', label: 'Regalo', pattern: /\(G\)/gi },
+  { code: '(F)', emoji: '🌹', label: 'Rosa', pattern: /\(F\)/gi },
+  { code: '(W)', emoji: '🥀', label: 'Rosa marchita', pattern: /\(W\)/gi },
+  { code: '(I)', emoji: '💡', label: 'Idea', pattern: /\(I\)/gi },
+  { code: '(*)', emoji: '⭐', label: 'Estrella', pattern: /\(\*\)/g },
+  { code: '(#)', emoji: '☀️', label: 'Sol', pattern: /\(#\)/g },
+  { code: '(S)', emoji: '🌙', label: 'Luna', pattern: /\(S\)/gi },
+  { code: '(R)', emoji: '🌈', label: 'Arcoíris', pattern: /\(R\)/gi },
+  { code: '(st)', emoji: '🌧️', label: 'Lluvia', pattern: /\(st\)/gi },
+  { code: '(O)', emoji: '⏰', label: 'Reloj', pattern: /\(O\)/gi },
+  { code: '(T)', emoji: '📞', label: 'Teléfono', pattern: /\(T\)/gi },
+  { code: '(P)', emoji: '📷', label: 'Cámara', pattern: /\(P\)/gi },
+  { code: '(co)', emoji: '💻', label: 'Computador', pattern: /\(co\)/gi },
+  { code: '(au)', emoji: '🚗', label: 'Auto', pattern: /\(au\)/gi },
+  { code: '(ap)', emoji: '✈️', label: 'Avión', pattern: /\(ap\)/gi },
+  { code: '(so)', emoji: '⚽', label: 'Pelota', pattern: /\(so\)/gi },
+  { code: '(mo)', emoji: '💰', label: 'Dinero', pattern: /\(mo\)/gi },
+];
+
 const replaceEmojis = (text: string) => {
   let t = text;
-  t = t.replace(/:\)/g, '🙂');
-  t = t.replace(/:D/g, '😃');
-  t = t.replace(/:\(/g, '🙁');
-  t = t.replace(/:P/gi, '😛');
-  t = t.replace(/\(L\)/gi, '❤️');
-  t = t.replace(/\(K\)/gi, '💋');
-  t = t.replace(/\(Y\)/gi, '👍');
-  t = t.replace(/\(N\)/gi, '👎');
-  t = t.replace(/\(H\)/gi, '😎');
+  for (const em of MSN_EMOTICONS) {
+    if (em.code === ':O') {
+      t = t.replace(em.pattern, `$1${em.emoji}`);
+    } else {
+      t = t.replace(em.pattern, em.emoji);
+    }
+  }
   return t;
 };
 
@@ -804,7 +853,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     const userPresenceRef = doc(db, 'presence', loggedInUser.username);
     let pingInterval: NodeJS.Timeout;
 
-    const setPresenceOnline = async () => {
+    const setPresenceOnline = async (updateHistory = false) => {
       try {
         const payload: any = {
           fullName: myProfile.visibleName || loggedInUser.fullName,
@@ -821,7 +870,9 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
           payload.profilePictureUrl = myProfile.profilePictureUrl;
         }
         await setDoc(userPresenceRef, payload, { merge: true });
-        await setDoc(doc(db, 'chat_users', loggedInUser.username), payload, { merge: true });
+        if (updateHistory) {
+          await setDoc(doc(db, 'chat_users', loggedInUser.username), payload, { merge: true });
+        }
       } catch (e) {
         console.error("Error setting presence", e);
       }
@@ -835,11 +886,11 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       }
     };
 
-    setPresenceOnline();
+    setPresenceOnline(true);
 
     pingInterval = setInterval(() => {
-      setPresenceOnline();
-    }, 5 * 60 * 1000); // 5 minutos
+      setPresenceOnline(false);
+    }, 15 * 60 * 1000); // 15 minutos (solo presence, sin reescribir chat_users)
 
     const handleBeforeUnload = () => setPresenceOffline();
 
@@ -2765,17 +2816,31 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                         <span className="text-[12px] leading-none">😃</span>
                       </button>
                       {showEmojis && (
-                        <div className="absolute bottom-full left-0 mb-2 p-2 bg-white border border-slate-200 shadow-xl rounded-lg grid grid-cols-3 gap-2 w-36 z-20">
-                          {[':)', ':D', ':(', ':P', '(L)', '(Y)', '(N)', '(K)', '(H)'].map((em, idx) => (
-                            <button
-                              key={idx}
-                              onClick={() => { setNewMessage(prev => prev + em); setShowEmojis(false); textareaRef.current?.focus(); }}
-                              className="hover:bg-slate-100 p-1 text-base rounded transition-colors cursor-pointer"
-                              type="button"
-                            >
-                              {replaceEmojis(em)}
-                            </button>
-                          ))}
+                        <div className="absolute bottom-full left-0 mb-2 p-2 bg-white border border-slate-200 shadow-xl rounded-lg w-64 z-20">
+                          <div className="text-[10px] font-bold text-sky-700 mb-1.5 pb-1 border-b border-slate-100 flex items-center justify-between">
+                            <span>Emoticonos MSN</span>
+                            <span className="text-[9px] font-normal text-slate-400">Hover para código</span>
+                          </div>
+                          <div className="grid grid-cols-6 gap-1 max-h-52 overflow-y-auto custom-scrollbar pr-0.5">
+                            {MSN_EMOTICONS.map((em) => (
+                              <button
+                                key={em.code}
+                                onClick={() => {
+                                  setNewMessage((prev) => {
+                                    const sep = prev && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : '';
+                                    return `${prev}${sep}${em.code} `;
+                                  });
+                                  setShowEmojis(false);
+                                  textareaRef.current?.focus();
+                                }}
+                                className="hover:bg-sky-50 hover:scale-110 p-1 text-base rounded transition-all cursor-pointer flex items-center justify-center"
+                                title={`${em.code} — ${em.label}`}
+                                type="button"
+                              >
+                                {em.emoji}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2858,7 +2923,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                           ) : pttError ? (
                             <span className="text-red-600 font-semibold truncate">{pttError}</span>
                           ) : (
-                            'Ej: :) :D :( :P (L) (Y) (N) (K)'
+                            'Ej: :) :D (L) (8) k9 (H) (6) (A) (C)'
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">

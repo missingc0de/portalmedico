@@ -29,6 +29,16 @@ const ENDPOINTS = [
   '/api/avis-sync',
 ];
 
+const LAB_STATUS_ENDPOINTS = [
+  'http://127.0.0.1:8765/api/portal-lab-status',
+  '/api/portal-lab-status',
+];
+
+const LAB_IMPORT_ENDPOINTS = [
+  'http://127.0.0.1:8765/api/portal-lab-import',
+  '/api/portal-lab-import',
+];
+
 const BTN_WRAPPER_ID = 'pm-avis-sync-control-wrapper';
 
 let isSyncActive = false;
@@ -329,12 +339,147 @@ function ensureSyncButtonMounted(): void {
   updateInjectedButtonUI();
 }
 
+function findActiveLabFields(): {
+  dateInput: HTMLInputElement | null;
+  textInput: HTMLTextAreaElement | null;
+} {
+  const dateCandidates = [
+    'laboratorioFecha',
+    'ultimoLaboratorioFecha',
+    'fechaExamenLaboratorio',
+    'examenesFecha',
+    'fechaLaboratorio',
+  ];
+  const textCandidates = [
+    'laboratorioResultados',
+    'ultimoLaboratorioResultados',
+    'resultadosLaboratorio',
+    'examenes',
+  ];
+
+  let dateInput: HTMLInputElement | null = null;
+  for (const key of dateCandidates) {
+    const byId = document.getElementById(key) as HTMLInputElement | null;
+    if (byId && byId.tagName === 'INPUT') { dateInput = byId; break; }
+    const byName = document.querySelector(`input[name="${key}"]`) as HTMLInputElement | null;
+    if (byName) { dateInput = byName; break; }
+  }
+
+  let textInput: HTMLTextAreaElement | null = null;
+  for (const key of textCandidates) {
+    const byId = document.getElementById(key) as HTMLTextAreaElement | null;
+    if (byId && byId.tagName === 'TEXTAREA') { textInput = byId; break; }
+    const byName = document.querySelector(`textarea[name="${key}"]`) as HTMLTextAreaElement | null;
+    if (byName) { textInput = byName; break; }
+  }
+
+  if (!textInput) {
+    textInput = document.querySelector('textarea[placeholder*="laboratorio" i]') as HTMLTextAreaElement | null;
+  }
+
+  // Fallback por etiqueta "Laboratorio" (común a todas las fichas)
+  if (!textInput || !dateInput) {
+    const headers = Array.from(document.querySelectorAll('label, h3, h4'));
+    for (const h of headers) {
+      const norm = normalizeLabel(h.textContent || '');
+      if (norm === 'LABORATORIO' || norm === 'FECHA EXAMEN LABORATORIO') {
+        let box: HTMLElement | null = h.parentElement;
+        for (let d = 0; d < 3 && box; d++) {
+          if (!dateInput) {
+            const inp = box.querySelector('input[type="date"]') as HTMLInputElement | null;
+            if (inp) dateInput = inp;
+          }
+          if (!textInput) {
+            const ta = box.querySelector('textarea') as HTMLTextAreaElement | null;
+            if (ta) textInput = ta;
+          }
+          if (dateInput && textInput) break;
+          box = box.parentElement;
+        }
+        if (textInput) break;
+      }
+    }
+  }
+
+  return { dateInput, textInput };
+}
+
+function setReactControlValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto = el.tagName === 'TEXTAREA'
+    ? window.HTMLTextAreaElement.prototype
+    : window.HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+  if (descriptor && typeof descriptor.set === 'function') {
+    descriptor.set.call(el, value);
+  } else {
+    el.value = value;
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function applyIncomingLabImport(payload: { dateISO?: string; resultsText?: string }): boolean {
+  const { dateInput, textInput } = findActiveLabFields();
+  if (!textInput) return false;
+  if (dateInput && payload.dateISO) {
+    setReactControlValue(dateInput, payload.dateISO);
+  }
+  if (typeof payload.resultsText === 'string') {
+    setReactControlValue(textInput, payload.resultsText);
+    try {
+      textInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const prevShadow = textInput.style.boxShadow;
+      textInput.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.55)';
+      window.setTimeout(() => { textInput.style.boxShadow = prevShadow; }, 1600);
+    } catch {}
+  }
+  return true;
+}
+
+async function postPortalLabStatus(active: boolean, source: string, useKeepalive = false): Promise<void> {
+  try {
+    document.documentElement.dataset.portalLabActive = active ? 'true' : 'false';
+    window.dispatchEvent(new CustomEvent('portalmedico-lab-status', { detail: { active, source } }));
+  } catch {}
+
+  const body = JSON.stringify({ active, source });
+  for (const url of LAB_STATUS_ENDPOINTS) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: useKeepalive,
+      });
+      if (res.ok) return;
+    } catch {}
+  }
+}
+
+async function pollPortalLabImports(): Promise<void> {
+  for (const url of LAB_IMPORT_ENDPOINTS) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && Array.isArray(data.imports) && data.imports.length > 0) {
+        const latest = data.imports[data.imports.length - 1];
+        applyIncomingLabImport(latest);
+      }
+      return;
+    } catch {}
+  }
+}
+
 export function startAvisSyncObserver(getSourceName?: () => string): () => void {
   getSourceFn = getSourceName;
   document.documentElement.dataset.avisSyncActive = 'false';
 
   let debounceTimer: number | null = null;
   let stopped = false;
+  let lastLabActive: boolean | null = null;
+  let lastLabStatusPing = 0;
+  let lastLabImportPoll = 0;
 
   const tick = () => {
     if (stopped) return;
@@ -342,9 +487,28 @@ export function startAvisSyncObserver(getSourceName?: () => string): () => void 
     if (isSyncActive) {
       pushCurrentFields(false);
     }
+
+    const now = Date.now();
+    const { textInput } = findActiveLabFields();
+    const hasLab = Boolean(textInput);
+    const source = getSourceFn ? getSourceFn() : document.title || 'Portal Médico';
+    if (hasLab !== lastLabActive || (hasLab && now - lastLabStatusPing > 10000)) {
+      lastLabActive = hasLab;
+      lastLabStatusPing = now;
+      void postPortalLabStatus(hasLab, source, false);
+    }
+    if (hasLab && now - lastLabImportPoll > 1100) {
+      lastLabImportPoll = now;
+      void pollPortalLabImports();
+    }
   };
 
   const intervalId = window.setInterval(tick, 350);
+
+  const handleWebLabImport = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ dateISO?: string; resultsText?: string }>).detail;
+    if (detail) applyIncomingLabImport(detail);
+  };
 
   const handleInput = () => {
     if (!isSyncActive || stopped) return;
@@ -356,8 +520,10 @@ export function startAvisSyncObserver(getSourceName?: () => string): () => void 
 
   const handleUnload = () => {
     stopAvisSync(true);
+    void postPortalLabStatus(false, '', true);
   };
 
+  window.addEventListener('portalmedico-import-lab', handleWebLabImport);
   document.addEventListener('input', handleInput, true);
   window.addEventListener('beforeunload', handleUnload);
   window.addEventListener('pagehide', handleUnload);
@@ -365,10 +531,12 @@ export function startAvisSyncObserver(getSourceName?: () => string): () => void 
   return () => {
     stopped = true;
     window.clearInterval(intervalId);
+    window.removeEventListener('portalmedico-import-lab', handleWebLabImport);
     document.removeEventListener('input', handleInput, true);
     window.removeEventListener('beforeunload', handleUnload);
     window.removeEventListener('pagehide', handleUnload);
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
     stopAvisSync(true);
+    void postPortalLabStatus(false, '', true);
   };
 }

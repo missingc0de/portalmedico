@@ -785,8 +785,12 @@ export function listenAndConsumePcTransfers(
     console.error('Error in pc_transfers snapshot listener:', error);
   });
 
-  // Respaldo periódico cada 6s por si el canal en tiempo real del PC se durmió
-  const pollInterval = setInterval(async () => {
+  // Respaldo liviano al recuperar foco (máx. cada 3 min) en lugar de polling cada 6s que agotaba cuota de Firestore
+  let lastFallbackCheck = Date.now();
+  const runFallbackCheck = async () => {
+    const now = Date.now();
+    if (now - lastFallbackCheck < 3 * 60 * 1000) return;
+    lastFallbackCheck = now;
     try {
       const snap = await getDocs(q);
       for (const d of snap.docs) {
@@ -795,10 +799,21 @@ export function listenAndConsumePcTransfers(
     } catch {
       // Silencioso si no hay conexión momentánea
     }
-  }, 6000);
+  };
+
+  const handleVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      void runFallbackCheck();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
 
   return () => {
     unsubscribe();
-    clearInterval(pollInterval);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
   };
 }

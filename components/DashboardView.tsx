@@ -6,7 +6,7 @@ import {
   saveNotesEverywhere,
   subscribeUserNotesSync,
 } from '../services/notesSyncService';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, addDoc, setDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { LinkedInDefaultAvatar } from './ChatLocal';
 import OnCallCalendar from './OnCallCalendar';
 import AutomaticTranscriber from './AutomaticTranscriber';
@@ -139,7 +139,7 @@ interface AvisoItem {
   comments?: AvisoComment[];
 }
 
-const compressImageToDataUrl = (file: File, maxDim = 960, quality = 0.78): Promise<string> =>
+const compressImageToDataUrl = (file: File, maxDim = 800, quality = 0.68): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
@@ -443,6 +443,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [newAvisoText, setNewAvisoText] = useState('');
   const [newAvisoImages, setNewAvisoImages] = useState<string[]>([]);
   const [isPublishingAviso, setIsPublishingAviso] = useState(false);
+  const [avisoPublishError, setAvisoPublishError] = useState<string | null>(null);
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const avisoPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -576,31 +577,134 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setNewAvisoImages((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const publishAvisoViaRest = async (docId: string, data: {
+    username: string;
+    userFullName: string;
+    userProfession: string;
+    profilePictureUrl: string;
+    content: string;
+    images: string[];
+    createdAt: string;
+  }) => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/chat-portalmedico/databases/(default)/documents/dashboard_avisos/${encodeURIComponent(docId)}`;
+      const body = {
+        fields: {
+          username: { stringValue: data.username },
+          userFullName: { stringValue: data.userFullName },
+          userProfession: { stringValue: data.userProfession },
+          profilePictureUrl: { stringValue: data.profilePictureUrl },
+          content: { stringValue: data.content },
+          images: {
+            arrayValue: {
+              values: data.images.map((img) => ({ stringValue: img })),
+            },
+          },
+          createdAt: { stringValue: data.createdAt },
+          timestamp: { timestampValue: new Date().toISOString() },
+          reactions: { mapValue: { fields: {} } },
+          comments: { arrayValue: { values: [] } },
+        },
+      };
+      const resp = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 180)}`);
+      }
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
   const handlePublishAviso = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((!newAvisoText.trim() && newAvisoImages.length === 0) || isPublishingAviso) return;
     setIsPublishingAviso(true);
+    setAvisoPublishError(null);
     try {
       const now = new Date();
       const dateStr = now.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' });
       const timeStr = now.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-      await addDoc(collection(db, 'dashboard_avisos'), {
-        username: loggedInUser.username,
-        userFullName: displayName,
-        userProfession: loggedInUser.profession,
-        profilePictureUrl: profilePictureUrl || loggedInUser.profilePictureUrl || '',
+
+      const rawAvatar = profilePictureUrl || loggedInUser.profilePictureUrl || '';
+      // Evitar inflar el documento por encima del límite de 1 MB de Firestore con avatares base64 enormes
+      const safeAvatar =
+        rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://') || rawAvatar.length < 40000
+          ? rawAvatar
+          : '';
+
+      const basePayload = {
+        username: loggedInUser.username || '',
+        userFullName: displayName || loggedInUser.fullName || 'Usuario',
+        userProfession: loggedInUser.profession || '',
+        profilePictureUrl: safeAvatar,
         content: newAvisoText.trim(),
         images: newAvisoImages,
         createdAt: `${dateStr} ${timeStr}`,
+      };
+
+      const approxSize = JSON.stringify(basePayload).length;
+      if (approxSize > 900000) {
+        setAvisoPublishError('Las fotos adjuntas son demasiado pesadas. Intenta subir menos fotos.');
+        return;
+      }
+
+      const newDocRef = doc(collection(db, 'dashboard_avisos'));
+      const sdkWritePromise = setDoc(newDocRef, {
+        ...basePayload,
         timestamp: serverTimestamp(),
         reactions: {},
         comments: [],
       });
+
+      const timeoutPromise = new Promise<'TIMEOUT'>((resolve) =>
+        window.setTimeout(() => resolve('TIMEOUT'), 6000)
+      );
+
+      const raceResult = await Promise.race([
+        sdkWritePromise.then(() => 'OK' as const),
+        timeoutPromise,
+      ]);
+
+      if (raceResult === 'TIMEOUT') {
+        // Fallback directo vía HTTPS REST si el canal WebChannel de Firestore se quedó colgado
+        await publishAvisoViaRest(newDocRef.id, basePayload);
+        setAvisos((prev) => {
+          if (prev.some((item) => item.id === newDocRef.id)) return prev;
+          return [
+            {
+              id: newDocRef.id,
+              ...basePayload,
+              reactions: {},
+              comments: [],
+            },
+            ...prev,
+          ];
+        });
+      }
+
       setNewAvisoText('');
       setNewAvisoImages([]);
       setIsComposerExpanded(false);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error publishing aviso:', err);
+      const rawMsg = String(err?.message || '');
+      if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('Quota exceeded')) {
+        setAvisoPublishError('Cuota diaria de Firebase agotada (HTTP 429). Se restablece automáticamente a las 05:00 AM o al activar el plan Blaze.');
+      } else {
+        setAvisoPublishError(
+          rawMsg
+            ? `No se pudo publicar el aviso (${rawMsg}).`
+            : 'No se pudo publicar el aviso. Verifica tu conexión e inténtalo nuevamente.'
+        );
+      }
     } finally {
       setIsPublishingAviso(false);
     }
@@ -1015,6 +1119,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>{isPublishingAviso ? 'Publicando...' : 'Publicar'}</span>
                 </button>
               </div>
+              {avisoPublishError && (
+                <p className="mt-1.5 text-[10.5px] font-semibold text-rose-600 dark:text-rose-400">
+                  {avisoPublishError}
+                </p>
+              )}
             </form>
 
             {/* Feed social ordenado con lo más reciente arriba */}

@@ -125,6 +125,12 @@ class OtoscopeStreamer:
             "seq": 0
         }
         self.avis_commands = []
+        self.portal_lab_status = {
+            "active": False,
+            "source": "",
+            "updatedAt": 0,
+        }
+        self.portal_lab_imports = []
         self.avis_command_seq = 0
 
     def get_avis_agenda(self):
@@ -160,6 +166,37 @@ class OtoscopeStreamer:
             cmds = list(self.avis_commands)
             self.avis_commands.clear()
             return cmds
+
+    def update_portal_lab_status(self, payload):
+        with self.avis_lock:
+            self.portal_lab_status = {
+                "active": bool(payload.get("active", False)),
+                "source": str(payload.get("source", "")),
+                "updatedAt": int(time.time() * 1000),
+            }
+            return dict(self.portal_lab_status)
+
+    def get_portal_lab_status(self):
+        with self.avis_lock:
+            return dict(self.portal_lab_status)
+
+    def enqueue_portal_lab_import(self, payload):
+        with self.avis_lock:
+            item = {
+                "dateISO": str(payload.get("dateISO", "")),
+                "resultsText": str(payload.get("resultsText", "")),
+                "createdAt": int(time.time() * 1000),
+            }
+            self.portal_lab_imports.append(item)
+            if len(self.portal_lab_imports) > 10:
+                self.portal_lab_imports = self.portal_lab_imports[-10:]
+            return item
+
+    def pop_portal_lab_imports(self):
+        with self.avis_lock:
+            items = list(self.portal_lab_imports)
+            self.portal_lab_imports.clear()
+            return items
 
     def get_avis_state(self):
         with self.avis_lock:
@@ -383,6 +420,24 @@ class OtoscopeStreamer:
                     self.end_headers()
                     self.wfile.write(cmds)
                     return
+                elif self.path.startswith('/api/portal-lab-status'):
+                    st = json.dumps(service_ref.get_portal_lab_status()).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(st)))
+                    self.end_headers()
+                    self.wfile.write(st)
+                    return
+                elif self.path.startswith('/api/portal-lab-import'):
+                    items = json.dumps({"imports": service_ref.pop_portal_lab_imports()}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(items)))
+                    self.end_headers()
+                    self.wfile.write(items)
+                    return
                 else:
                     self.send_response(404)
                     self.end_headers()
@@ -435,6 +490,46 @@ class OtoscopeStreamer:
                         body = json.loads(post_body.decode('utf-8'))
                         cmd = service_ref.enqueue_avis_command(body)
                         res = json.dumps({"success": True, "command": cmd}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
+                if self.path.startswith('/api/portal-lab-status'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        st = service_ref.update_portal_lab_status(body)
+                        res = json.dumps({"success": True, "status": st}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
+                if self.path.startswith('/api/portal-lab-import'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        item = service_ref.enqueue_portal_lab_import(body)
+                        res = json.dumps({"success": True, "item": item}).encode('utf-8')
                         self.send_response(200)
                         self.send_header('Content-Type', 'application/json; charset=utf-8')
                         self.send_header('Content-Length', str(len(res)))

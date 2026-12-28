@@ -13,7 +13,7 @@ from socketserver import ThreadingTCPServer
 import webview
 from ne3_streamer import otoscope_service
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.6.1"
 UPDATE_URL = "https://raw.githubusercontent.com/missingc0de/portalmedico/main/latest.yml"
 
 def check_webview2_runtime():
@@ -1095,6 +1095,28 @@ def create_handler_class(dist_directory):
                 self.wfile.write(cmds)
                 return
 
+            elif self.path.startswith('/api/portal-lab-status'):
+                st = json.dumps(otoscope_service.get_portal_lab_status()).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                self.send_header('Content-Length', str(len(st)))
+                self.end_headers()
+                self.wfile.write(st)
+                return
+
+            elif self.path.startswith('/api/portal-lab-import'):
+                items = json.dumps({"imports": otoscope_service.pop_portal_lab_imports()}).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                self.send_header('Content-Length', str(len(items)))
+                self.end_headers()
+                self.wfile.write(items)
+                return
+
             super().do_GET()
 
         def do_POST(self):
@@ -1150,6 +1172,52 @@ def create_handler_class(dist_directory):
                     body = json.loads(post_body.decode('utf-8'))
                     cmd = otoscope_service.enqueue_avis_command(body)
                     res = json.dumps({"success": True, "command": cmd}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(res)))
+                    self.end_headers()
+                    self.wfile.write(res)
+                except Exception as e:
+                    err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                    self.send_response(400)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+
+            elif self.path.startswith('/api/portal-lab-status'):
+                try:
+                    content_len = int(self.headers.get('Content-Length', 0))
+                    post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                    body = json.loads(post_body.decode('utf-8'))
+                    st = otoscope_service.update_portal_lab_status(body)
+                    res = json.dumps({"success": True, "status": st}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(res)))
+                    self.end_headers()
+                    self.wfile.write(res)
+                except Exception as e:
+                    err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                    self.send_response(400)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.send_header('Content-Length', str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                return
+
+            elif self.path.startswith('/api/portal-lab-import'):
+                try:
+                    content_len = int(self.headers.get('Content-Length', 0))
+                    post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                    body = json.loads(post_body.decode('utf-8'))
+                    item = otoscope_service.enqueue_portal_lab_import(body)
+                    res = json.dumps({"success": True, "item": item}).encode('utf-8')
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json; charset=utf-8')
                     self.send_header('Access-Control-Allow-Origin', '*')

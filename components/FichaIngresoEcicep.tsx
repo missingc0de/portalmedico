@@ -151,7 +151,7 @@ const initialFormData: FichaIngresoEcicepFormData = {
   incluirControlSm: false,
   edad: '',
   sexo: '',
-  anamnesisGeneral: 'Paciente asiste acompañado/a a control, vestido/a acorde a la ocasión, orientado/a en tiempo, espacio y persona (TEP).',
+  anamnesisGeneral: 'Paciente asiste a control orientado en tiempo, espacio y persona. Vestido acorde a la ocasión.',
   antecedentesPersonales: '',
   morbilidad: '',
   farmacos: '',
@@ -187,7 +187,7 @@ const initialFormData: FichaIngresoEcicepFormData = {
   actividadFisicaHabito: 'Sin actividad física.',
   habitoMiccional: 'Diuresis espontánea, normocuantitativa, sin disuria ni alteraciones referidas.',
   habitoDefecatorio: 'Catarsis conservada, deposiciones habituales, sin diarrea ni constipación.',
-  actividadSexualProteccion: '',
+  actividadSexualProteccion: 'Sin particularidades.',
   encuestaAlimentaria: '- CEREALES: \n- PAN: \n- FRUTAS: \n- VERDURAS: \n- LÁCTEOS: \n- CARNES BLANCAS: \n- CARNE ROJA: \n- PESCADOS/MARISCOS: \n- HUEVOS: \n- LEGUMBRES: \n- ALIMENTOS ALTOS EN SODIO: \n- AZÚCARES: \n- GOLOSINAS: \n- SNACKS SALADOS: \n- BEBIDAS/JUGOS: \n- AGUA: \n- COMIDA CHATARRA: \n',
   pautaAlimentariaId: '',
   pautaAlimentariaNombre: '',
@@ -218,7 +218,7 @@ const initialFormData: FichaIngresoEcicepFormData = {
   ocupacion: '',
   antecedentesFamiliaresRelevantes: '',
   viveCon: '',
-  factoresProtectores: '',
+  factoresProtectores: 'Red de apoyo familiar, acceso a activos comunitarios.',
   estadoCivilHijos: '',
   redesApoyo: 'Familiares directos y personas cercanas.',
   percepcionSituacionEconomica: '',
@@ -246,7 +246,7 @@ const initialFormData: FichaIngresoEcicepFormData = {
   pccPersonaFamilia: '',
   pccEquipoSalud: '',
   tomaDecisionesCompartidas: '1. ',
-  opcionesConversadas: '',
+  opcionesConversadas: 'Se deriva a vacunatorio. Se invita a taller de actividad física, preguntar en OIRS.',
   pccObjetivos: [],
 
   acuerdoPlanEquipo: 'Sí',
@@ -1223,7 +1223,7 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
         exportPdf: handleExportPdf,
         newForm: () => {
           if (window.confirm("¿Seguro que desea borrar todos los datos ingresados?")) {
-            setFormData(initialFormData);
+            handleNewDocument();
           }
         },
         imprimirResumen: () => generateEcicepResumenPdf({
@@ -1432,6 +1432,14 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
   }, [formData.antecedentesPersonales]);
 
   useEffect(() => {
+    if (!formData.adherenciaTratamiento) {
+      setFormData(prev => ({ ...prev, adherenciaTratamiento: 'Sí' }));
+    }
+  }, [formData.adherenciaTratamiento]);
+
+  useEffect(() => {
+    const OPCIONES_MENOR_65 = 'Se deriva a vacunatorio. Se invita a taller de actividad física, preguntar en OIRS.';
+    const OPCIONES_MAYOR_65 = 'Se deriva a vacunatorio. Se invita a taller Más AMA, preguntar en OIRS.';
     if (formData.edad) {
       const edadNum = parseInt(formData.edad, 10);
       if (!isNaN(edadNum)) {
@@ -1442,10 +1450,24 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
         else if (edadNum >= 19 && edadNum <= 26) cicloIndex = 3;
         else if (edadNum >= 27 && edadNum <= 59) cicloIndex = 4;
         else if (edadNum >= 60) cicloIndex = 5;
-        
-        if (cicloIndex !== -1 && cicloVitalIndividualOptions[cicloIndex]) {
-          setFormData(prev => ({ ...prev, integralIndividual: cicloVitalIndividualOptions[cicloIndex] }));
-        }
+
+        const targetOpciones = edadNum >= 65 ? OPCIONES_MAYOR_65 : OPCIONES_MENOR_65;
+        setFormData(prev => {
+          const next = { ...prev };
+          let changed = false;
+          if (cicloIndex !== -1 && cicloVitalIndividualOptions[cicloIndex] && prev.integralIndividual !== cicloVitalIndividualOptions[cicloIndex]) {
+            next.integralIndividual = cicloVitalIndividualOptions[cicloIndex];
+            changed = true;
+          }
+          const currentOp = (prev.opcionesConversadas || '').trim();
+          if (!currentOp || currentOp === OPCIONES_MENOR_65 || currentOp === OPCIONES_MAYOR_65) {
+            if (prev.opcionesConversadas !== targetOpciones) {
+              next.opcionesConversadas = targetOpciones;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
       }
     }
   }, [formData.edad]);
@@ -1527,7 +1549,9 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
     anamnesis += `Sexo: ${formData.sexo || '(No seleccionado)'}\n`;
     anamnesis += `Anamnesis General: ${formData.anamnesisGeneral || '(No ingresado)'}\n`;
     anamnesis += `Antecedentes Personales: ${formData.antecedentesPersonales || '(No ingresado)'}\n`;
-    anamnesis += `Morbilidad: ${formData.morbilidad || '(No ingresado)'}\n`;
+    if (formData.morbilidad && formData.morbilidad.trim()) {
+      anamnesis += `Morbilidad: ${formData.morbilidad.trim()}\n`;
+    }
     anamnesis += `Fármacos: ${formData.farmacos || '(No ingresado)'}\n`;
     anamnesis += `Adherencia a tratamiento: ${formData.adherenciaTratamiento || '(No seleccionado)'}\n`;
     anamnesis += `RAM a fármacos: ${formData.ramFarmacos}${formData.ramFarmacos === 'Sí' && formData.ramFarmacosAclaracion ? ` (${formData.ramFarmacosAclaracion})` : ''}\n`;
@@ -1729,18 +1753,25 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
     anamnesis += `Redes de apoyo: ${formData.redesApoyo || '(No ingresado)'}\n`;
     anamnesis += `Percepción de situación económica: ${formData.percepcionSituacionEconomica || '(No ingresado)'}\n\n`;
 
-    exploracion += `ESTUDIOS RECIENTES:\n`;
-    exploracion += `ÚLTIMO LABORATORIO ${formatDateForDisplay(formData.laboratorioFecha)}\n`;
-    exploracion += `${formData.laboratorioResultados || '(No ingresado)'}\n`;
-    if (formData.ekgResultado) {
-      exploracion += `\nÚLTIMO EKG ${formatDateForDisplay(formData.ekgFecha)}\n`;
-      exploracion += `${formData.ekgResultado}\n`;
+    const hasLab = Boolean(formData.laboratorioResultados && formData.laboratorioResultados.trim());
+    const hasEkg = Boolean(formData.ekgResultado && formData.ekgResultado.trim());
+    const hasImg = Boolean(formData.otrasImagenesResultados && formData.otrasImagenesResultados.trim());
+    if (hasLab || hasEkg || hasImg) {
+      exploracion += `ESTUDIOS RECIENTES:\n`;
+      if (hasLab) {
+        exploracion += `ÚLTIMO LABORATORIO${formData.laboratorioFecha ? ` ${formatDateForDisplay(formData.laboratorioFecha)}` : ''}\n`;
+        exploracion += `${formData.laboratorioResultados.trim()}\n`;
+      }
+      if (hasEkg) {
+        exploracion += `${hasLab ? '\n' : ''}ÚLTIMO EKG${formData.ekgFecha ? ` ${formatDateForDisplay(formData.ekgFecha)}` : ''}\n`;
+        exploracion += `${formData.ekgResultado.trim()}\n`;
+      }
+      if (hasImg) {
+        exploracion += `${hasLab || hasEkg ? '\n' : ''}IMÁGENES Y OTROS ESTUDIOS${formData.otrasImagenesFecha ? ` ${formatDateForDisplay(formData.otrasImagenesFecha)}` : ''}\n`;
+        exploracion += `${formData.otrasImagenesResultados.trim()}\n`;
+      }
+      exploracion += `\n`;
     }
-    if (formData.otrasImagenesResultados) {
-      exploracion += `\nIMÁGENES Y OTROS ESTUDIOS\n`;
-      exploracion += `${formData.otrasImagenesResultados}\n`;
-    }
-    exploracion += `\n`;
 
     exploracion += `EXAMEN FÍSICO:\n`;
     exploracion += `- Peso: ${formData.peso || '(No ingresado)'} kg\n`;
@@ -1748,7 +1779,9 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
     exploracion += `- IMC: ${formData.imc || '(No calculado)'} kg/m²\n`;
     exploracion += `- PA: ${formData.pa || '(No ingresado)'} mmHg\n`;
     exploracion += `- FC: ${formData.fc || '(No ingresado)'} lpm\n`;
-    exploracion += `- CC: ${formData.cc || '(No ingresado)'} cm\n`;
+    if (formData.cc && formData.cc.trim()) {
+      exploracion += `- CC: ${formData.cc.trim()} cm\n`;
+    }
     if (formData.borgScaleResult) {
       exploracion += `- ESCALA DE BORG: ${formData.borgScaleResult}\n`;
     }
@@ -1964,6 +1997,7 @@ export const FichaIngresoEcicep: React.FC<FichaIngresoEcicepProps> = ({ onBackTo
 
   const handleNewDocument = () => {
     setFormData(initialFormData);
+    ecicepTabs.resetActiveTabName();
     setAnamnesisText('');
     setExploracionText('');
     setActuacionText('');

@@ -83,6 +83,15 @@ export function useEcicepTabs(storagePrefix: string, defaultBaseLabel: string) {
     }));
   };
 
+  const resetActiveTabName = () => {
+    setMeta(prev => ({
+      ...prev,
+      tabs: prev.tabs.map(t =>
+        t.id === prev.activeTabId ? { ...t, name: `${defaultBaseLabel} #${t.number}` } : t
+      ),
+    }));
+  };
+
   const closeTab = (id: string) => {
     if (meta.tabs.length <= 1) return;
     stopAvisSync();
@@ -115,6 +124,7 @@ export function useEcicepTabs(storagePrefix: string, defaultBaseLabel: string) {
     selectTab,
     addTab,
     renameTab,
+    resetActiveTabName,
     closeTab,
   };
 }

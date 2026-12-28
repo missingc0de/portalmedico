@@ -153,13 +153,21 @@
 
   function announceIfAvisFrame() {
     const meap = getMeapFieldsInDoc(document);
-    if (meap && !notifiedMeap) {
-      notifiedMeap = true;
-      browser.runtime.sendMessage({
-        type: 'AVIS_FRAME_READY',
-        frameKind: 'meap',
-        title: getTopTitle(),
-      }).catch(() => {});
+    if (meap) {
+      if (meap.anamnesis) {
+        initAvisSmartAnamnesis(meap.anamnesis);
+      }
+      if (meap.exploracion) {
+        initAvisSmartExploracion(meap.exploracion);
+      }
+      if (!notifiedMeap) {
+        notifiedMeap = true;
+        browser.runtime.sendMessage({
+          type: 'AVIS_FRAME_READY',
+          frameKind: 'meap',
+          title: getTopTitle(),
+        }).catch(() => {});
+      }
     }
 
     const params = getParamFieldsInDoc(document);
@@ -699,6 +707,665 @@
   setTimeout(() => {
     if (!notifiedMeap && !notifiedParams && !lastAgendaSignature) observer.disconnect();
   }, 15000);
+
+  // --- 4. Smart @ (Diagnósticos) & # (Fármacos + Frecuencia) en Anamnesis de AVIS ---
+  function normalizeSmartText(str) {
+    return (str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function isAmPmInsulinDrug(drug) {
+    if (!drug || !drug.m) return false;
+    return drug.m.toUpperCase().includes('NPH');
+  }
+
+  function initAvisSmartAnamnesis(textarea) {
+    if (!textarea || textarea.__pmSmartBound) return;
+    const smartData = window.__PORTAL_MEDICO_SMART_DATA__;
+    if (!smartData || !Array.isArray(smartData.antecedentes) || !Array.isArray(smartData.farmacos)) return;
+    textarea.__pmSmartBound = true;
+
+    const doc = textarea.ownerDocument || document;
+    const win = doc.defaultView || window;
+
+    let mode = null; // '@' | '#' | null
+    let triggerIndex = -1;
+    let cursorAtTrigger = -1;
+    let matches = [];
+    let activeIndex = 0;
+    let selectedDrug = null;
+
+    // Floating container positioned directly ABOVE #cmbAnamnesis, proportional to its width
+    const panel = doc.createElement('div');
+    panel.id = 'pm-avis-smart-panel';
+    panel.style.cssText = [
+      'position:fixed',
+      'z-index:2147483647',
+      'display:none',
+      'box-sizing:border-box',
+      'font-family:Verdana,Arial,Helvetica,sans-serif',
+      'font-size:11px',
+      'background:#ffffff',
+      'border:1px solid #0284c7',
+      'border-radius:6px',
+      'box-shadow:0 6px 20px rgba(15,23,42,0.22)',
+      'overflow:hidden',
+      'color:#0f172a',
+    ].join(';');
+    doc.body.appendChild(panel);
+
+    function positionPanel() {
+      if (panel.style.display === 'none') return;
+      const rect = textarea.getBoundingClientRect();
+      const vw = win.innerWidth || doc.documentElement.clientWidth || 800;
+      const vh = win.innerHeight || doc.documentElement.clientHeight || 600;
+      const targetWidth = Math.max(240, Math.min(Math.round(rect.width), vw - 12));
+      let left = Math.round(rect.left);
+      if (left + targetWidth > vw - 6) left = Math.max(6, vw - targetWidth - 6);
+      if (left < 6) left = 6;
+
+      panel.style.width = targetWidth + 'px';
+      panel.style.left = left + 'px';
+
+      // Prefer directly ABOVE the Anamnesis field
+      const spaceAbove = rect.top - 6;
+      if (spaceAbove >= 76) {
+        panel.style.top = 'auto';
+        panel.style.bottom = Math.round(vh - rect.top + 4) + 'px';
+        panel.style.maxHeight = Math.min(220, Math.max(90, Math.floor(spaceAbove))) + 'px';
+      } else {
+        panel.style.bottom = 'auto';
+        panel.style.top = Math.round(rect.bottom + 4) + 'px';
+        panel.style.maxHeight = Math.min(220, Math.max(90, Math.floor(vh - rect.bottom - 10))) + 'px';
+      }
+    }
+
+    function closePanel(refocus) {
+      mode = null;
+      triggerIndex = -1;
+      cursorAtTrigger = -1;
+      matches = [];
+      activeIndex = 0;
+      selectedDrug = null;
+      panel.style.display = 'none';
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+      if (refocus) {
+        try { textarea.focus(); } catch (_) {}
+      }
+    }
+
+    function insertFormattedLine(formattedLine) {
+      const val = textarea.value || '';
+      const startIdx = triggerIndex >= 0 ? triggerIndex : (textarea.selectionStart || 0);
+      const endIdx = cursorAtTrigger >= startIdx ? cursorAtTrigger : (textarea.selectionStart || startIdx);
+
+      const prefix = val.slice(0, startIdx);
+      const suffix = val.slice(endIdx);
+
+      const needLeadingNewline = prefix.length > 0 && !prefix.endsWith('\n');
+      const insertion = (needLeadingNewline ? '\n' : '') + formattedLine + '\n';
+      const nextVal = prefix + insertion + suffix;
+      const nextCursor = prefix.length + insertion.length;
+
+      setNativeFieldValue(textarea, nextVal, true);
+
+      try {
+        textarea.focus();
+        textarea.setSelectionRange(nextCursor, nextCursor);
+        textarea.scrollTop = textarea.scrollHeight;
+      } catch (_) {}
+
+      closePanel(true);
+    }
+
+    function selectDiagnosis(diagText) {
+      const clean = String(diagText || '').trim().replace(/\.$/, '').toUpperCase() + '.';
+      insertFormattedLine('- ' + clean);
+    }
+
+    function renderFrequencyBox(drug) {
+      selectedDrug = drug;
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      const header = doc.createElement('div');
+      header.style.cssText = 'background:linear-gradient(90deg,#0284c7,#0369a1);color:#fff;padding:5px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:bold;font-size:10.5px;';
+
+      const titleSpan = doc.createElement('span');
+      titleSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      titleSpan.textContent = drug.m.toUpperCase() + (drug.d ? ' ' + drug.d : '');
+      header.appendChild(titleSpan);
+
+      const escHint = doc.createElement('span');
+      escHint.style.cssText = 'font-size:9.5px;opacity:0.85;white-space:nowrap;font-weight:normal;';
+      escHint.textContent = 'Enter: agregar · Esc: cancelar';
+      header.appendChild(escHint);
+
+      panel.appendChild(header);
+
+      const body = doc.createElement('div');
+      body.style.cssText = 'padding:6px 8px;background:#f0f9ff;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;';
+
+      const inputsWrap = doc.createElement('div');
+      inputsWrap.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;';
+
+      const isInsulin = isAmPmInsulinDrug(drug);
+      let firstInput = null;
+      let getFormattedDrugLine = null;
+
+      function makeMiniInput(labelTxt, defaultVal, widthPx, placeholderTxt) {
+        const lbl = doc.createElement('label');
+        lbl.style.cssText = 'display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:bold;color:#0c4a6e;';
+        if (labelTxt) {
+          const sp = doc.createElement('span');
+          sp.textContent = labelTxt;
+          lbl.appendChild(sp);
+        }
+
+        const inp = doc.createElement('input');
+        inp.type = 'text';
+        inp.value = defaultVal;
+        if (placeholderTxt) inp.placeholder = placeholderTxt;
+        inp.style.cssText = 'width:' + widthPx + 'px;padding:2px 4px;font-size:11px;font-weight:bold;text-align:center;border:1px solid #38bdf8;border-radius:4px;background:#fff;color:#0f172a;outline:none;';
+        lbl.appendChild(inp);
+        inputsWrap.appendChild(lbl);
+        return inp;
+      }
+
+      function addDashSeparator() {
+        const dash = doc.createElement('span');
+        dash.textContent = '-';
+        dash.style.cssText = 'font-weight:bold;color:#64748b;font-size:11px;user-select:none;';
+        inputsWrap.appendChild(dash);
+      }
+
+      if (isInsulin) {
+        const inpAm = makeMiniInput('AM:', '', 44, 'UI');
+        const inpPm = makeMiniInput('PM:', '', 44, 'UI');
+        firstInput = inpAm;
+
+        getFormattedDrugLine = () => {
+          const parts = [];
+          const cleanAm = inpAm.value.trim().replace(/[^0-9.]/g, '');
+          const cleanPm = inpPm.value.trim().replace(/[^0-9.]/g, '');
+          if (cleanAm && cleanAm !== '0') parts.push(cleanAm + ' UI AM');
+          if (cleanPm && cleanPm !== '0') parts.push(cleanPm + ' UI PM');
+          const doseText = parts.length > 0 ? ' ' + parts.join(' / ') : '';
+          return '- INSULINA NPH' + doseText + '.';
+        };
+      } else {
+        const inpAm = makeMiniInput('', '0', 34, '0');
+        addDashSeparator();
+        const inpPm = makeMiniInput('', '0', 34, '0');
+        addDashSeparator();
+        const inpNoche = makeMiniInput('', '0', 34, '0');
+        firstInput = inpAm;
+
+        const sosLbl = doc.createElement('label');
+        sosLbl.style.cssText = 'display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:bold;color:#0369a1;cursor:pointer;margin-left:2px;';
+        const sosChk = doc.createElement('input');
+        sosChk.type = 'checkbox';
+        sosChk.style.cssText = 'margin:0;cursor:pointer;';
+        sosLbl.appendChild(sosChk);
+        const sosTxt = doc.createElement('span');
+        sosTxt.textContent = 'SOS';
+        sosLbl.appendChild(sosTxt);
+        inputsWrap.appendChild(sosLbl);
+
+        getFormattedDrugLine = () => {
+          const scheme = sosChk.checked
+            ? 'SOS'
+            : (inpAm.value.trim() || '0') + '-' + (inpPm.value.trim() || '0') + '-' + (inpNoche.value.trim() || '0');
+          let cleanDosage = drug.d ? drug.d.trim().replace(/\.$/, '') : '';
+          if (/ui\/ml/i.test(cleanDosage)) cleanDosage = '';
+          const dosageStr = cleanDosage ? cleanDosage + ' ' : '';
+          return '- ' + drug.m.toUpperCase() + ' ' + dosageStr + scheme + '.';
+        };
+      }
+
+      body.appendChild(inputsWrap);
+
+      const btnWrap = doc.createElement('div');
+      btnWrap.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
+
+      const addBtn = doc.createElement('button');
+      addBtn.type = 'button';
+      addBtn.textContent = 'Agregar';
+      addBtn.style.cssText = 'padding:3px 9px;font-size:10.5px;font-weight:bold;color:#fff;background:#0284c7;border:1px solid #0369a1;border-radius:4px;cursor:pointer;';
+      addBtn.addEventListener('click', () => {
+        if (getFormattedDrugLine) insertFormattedLine(getFormattedDrugLine());
+      });
+
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancelar';
+      cancelBtn.style.cssText = 'padding:3px 7px;font-size:10.5px;font-weight:bold;color:#475569;background:#fff;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;';
+      cancelBtn.addEventListener('click', () => closePanel(true));
+
+      btnWrap.appendChild(addBtn);
+      btnWrap.appendChild(cancelBtn);
+      body.appendChild(btnWrap);
+
+      panel.appendChild(body);
+      panel.style.display = 'block';
+      positionPanel();
+
+      body.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (getFormattedDrugLine) insertFormattedLine(getFormattedDrugLine());
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closePanel(true);
+        }
+      });
+
+      if (firstInput) {
+        setTimeout(() => {
+          try {
+            firstInput.focus();
+            firstInput.select();
+          } catch (_) {}
+        }, 10);
+      }
+    }
+
+    function renderSuggestions() {
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      const header = doc.createElement('div');
+      const isDiag = mode === '@';
+      header.style.cssText =
+        'padding:4px 8px;font-size:10px;font-weight:bold;display:flex;align-items:center;justify-content:space-between;' +
+        (isDiag
+          ? 'background:#e0f2fe;color:#0369a1;border-bottom:1px solid #bae6fd;'
+          : 'background:#ecfdf5;color:#047857;border-bottom:1px solid #a7f3d0;');
+
+      const leftTitle = doc.createElement('span');
+      leftTitle.textContent = isDiag
+        ? '@ Diagnósticos / Antecedentes'
+        : '# Fármacos (Enter para frecuencia)';
+      header.appendChild(leftTitle);
+
+      const rightHint = doc.createElement('span');
+      rightHint.style.cssText = 'font-weight:normal;opacity:0.85;font-size:9.5px;';
+      rightHint.textContent = '↑↓ · Enter · Esc';
+      header.appendChild(rightHint);
+      panel.appendChild(header);
+
+      const list = doc.createElement('div');
+      list.style.cssText = 'max-height:175px;overflow-y:auto;';
+
+      matches.forEach((item, idx) => {
+        const row = doc.createElement('div');
+        const isActive = idx === activeIndex;
+        row.style.cssText =
+          'padding:4px 8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #f1f5f9;' +
+          (isActive ? 'background:#0284c7;color:#ffffff;font-weight:bold;' : 'background:#ffffff;color:#1e293b;');
+
+        const mainTxt = doc.createElement('span');
+        mainTxt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        mainTxt.textContent = isDiag ? item : item.m;
+        row.appendChild(mainTxt);
+
+        if (!isDiag && item.d) {
+          const doseTxt = doc.createElement('span');
+          doseTxt.style.cssText = 'font-size:10px;white-space:nowrap;opacity:' + (isActive ? '0.95' : '0.7') + ';';
+          doseTxt.textContent = item.d;
+          row.appendChild(doseTxt);
+        }
+
+        row.addEventListener('mouseenter', () => {
+          if (activeIndex !== idx) {
+            activeIndex = idx;
+            renderSuggestions();
+          }
+        });
+
+        row.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (isDiag) {
+            selectDiagnosis(item);
+          } else {
+            renderFrequencyBox(item);
+          }
+        });
+
+        list.appendChild(row);
+      });
+
+      panel.appendChild(list);
+      panel.style.display = 'block';
+      positionPanel();
+    }
+
+    function evaluateTrigger() {
+      if (selectedDrug) return;
+      const val = textarea.value || '';
+      const cursor = textarea.selectionStart || 0;
+      const before = val.slice(0, cursor);
+
+      const lastAt = before.lastIndexOf('@');
+      const lastHash = before.lastIndexOf('#');
+      const idx = Math.max(lastAt, lastHash);
+
+      if (idx === -1) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      const trigChar = before.charAt(idx);
+      const query = before.slice(idx + 1);
+
+      // Stop if there is a newline or excessively long text after trigger
+      if (query.includes('\n') || query.length > 35) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      const normQ = normalizeSmartText(query.trim());
+      let filtered = [];
+
+      if (trigChar === '@') {
+        filtered = normQ
+          ? smartData.antecedentes.filter((a) => normalizeSmartText(a).includes(normQ)).slice(0, 7)
+          : smartData.antecedentes.slice(0, 7);
+      } else {
+        filtered = normQ
+          ? smartData.farmacos
+              .filter((f) => normalizeSmartText(f.m + ' ' + f.d).includes(normQ))
+              .slice(0, 7)
+          : smartData.farmacos.slice(0, 7);
+      }
+
+      if (filtered.length === 0) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      mode = trigChar;
+      triggerIndex = idx;
+      cursorAtTrigger = cursor;
+      matches = filtered;
+      if (activeIndex >= matches.length) activeIndex = 0;
+      renderSuggestions();
+    }
+
+    textarea.addEventListener('input', () => {
+      selectedDrug = null;
+      activeIndex = 0;
+      evaluateTrigger();
+    });
+
+    textarea.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none' || selectedDrug || matches.length === 0) return;
+
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex + 1) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex - 1 + matches.length) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const chosen = matches[activeIndex];
+        if (mode === '@') {
+          selectDiagnosis(chosen);
+        } else if (mode === '#') {
+          renderFrequencyBox(chosen);
+        }
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closePanel(true);
+      }
+    }, true);
+
+    doc.addEventListener('mousedown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (!panel.contains(ev.target) && ev.target !== textarea) {
+        closePanel(false);
+      }
+    });
+
+    win.addEventListener('resize', positionPanel);
+    win.addEventListener('scroll', positionPanel, true);
+  }
+
+  // --- 5. Smart @ (Plantillas de Examen Físico / Mental) en Exploración de AVIS ---
+  function initAvisSmartExploracion(textarea) {
+    if (!textarea || textarea.__pmSmartExpBound) return;
+    const smartData = window.__PORTAL_MEDICO_SMART_DATA__;
+    if (!smartData || !Array.isArray(smartData.exploraciones) || smartData.exploraciones.length === 0) return;
+    textarea.__pmSmartExpBound = true;
+
+    const doc = textarea.ownerDocument || document;
+    const win = doc.defaultView || window;
+
+    let triggerIndex = -1;
+    let cursorAtTrigger = -1;
+    let matches = [];
+    let activeIndex = 0;
+
+    const panel = doc.createElement('div');
+    panel.id = 'pm-avis-smart-exp-panel';
+    panel.style.cssText = [
+      'position:fixed',
+      'z-index:2147483647',
+      'display:none',
+      'box-sizing:border-box',
+      'font-family:Verdana,Arial,Helvetica,sans-serif',
+      'font-size:11px',
+      'background:#ffffff',
+      'border:1px solid #0284c7',
+      'border-radius:6px',
+      'box-shadow:0 6px 20px rgba(15,23,42,0.22)',
+      'overflow:hidden',
+      'color:#0f172a',
+    ].join(';');
+    doc.body.appendChild(panel);
+
+    function positionPanel() {
+      if (panel.style.display === 'none') return;
+      const rect = textarea.getBoundingClientRect();
+      const vw = win.innerWidth || doc.documentElement.clientWidth || 800;
+      const vh = win.innerHeight || doc.documentElement.clientHeight || 600;
+      const targetWidth = Math.max(250, Math.min(Math.round(rect.width), vw - 12));
+      let left = Math.round(rect.left);
+      if (left + targetWidth > vw - 6) left = Math.max(6, vw - targetWidth - 6);
+      if (left < 6) left = 6;
+
+      panel.style.width = targetWidth + 'px';
+      panel.style.left = left + 'px';
+
+      const spaceAbove = rect.top - 6;
+      if (spaceAbove >= 90) {
+        panel.style.top = 'auto';
+        panel.style.bottom = Math.round(vh - rect.top + 4) + 'px';
+        panel.style.maxHeight = Math.min(240, Math.max(90, Math.floor(spaceAbove))) + 'px';
+      } else {
+        panel.style.bottom = 'auto';
+        panel.style.top = Math.round(rect.bottom + 4) + 'px';
+        panel.style.maxHeight = Math.min(240, Math.max(90, Math.floor(vh - rect.bottom - 10))) + 'px';
+      }
+    }
+
+    function closePanel(refocus) {
+      triggerIndex = -1;
+      cursorAtTrigger = -1;
+      matches = [];
+      activeIndex = 0;
+      panel.style.display = 'none';
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+      if (refocus) {
+        try { textarea.focus(); } catch (_) {}
+      }
+    }
+
+    function selectTemplate(tpl) {
+      const val = textarea.value || '';
+      const startIdx = triggerIndex >= 0 ? triggerIndex : (textarea.selectionStart || 0);
+      const endIdx = cursorAtTrigger >= startIdx ? cursorAtTrigger : (textarea.selectionStart || startIdx);
+
+      const prefix = val.slice(0, startIdx);
+      const suffix = val.slice(endIdx);
+      const needLeadingNewline = prefix.length > 0 && !prefix.endsWith('\n');
+      const insertion = (needLeadingNewline ? '\n' : '') + tpl.text + '\n';
+      const nextVal = prefix + insertion + suffix;
+      const nextCursor = prefix.length + insertion.length;
+
+      setNativeFieldValue(textarea, nextVal, true);
+
+      try {
+        textarea.focus();
+        textarea.setSelectionRange(nextCursor, nextCursor);
+        textarea.scrollTop = textarea.scrollHeight;
+      } catch (_) {}
+
+      closePanel(true);
+    }
+
+    function renderSuggestions() {
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      const header = doc.createElement('div');
+      header.style.cssText = 'padding:4px 8px;font-size:10px;font-weight:bold;display:flex;align-items:center;justify-content:space-between;background:#e0f2fe;color:#0369a1;border-bottom:1px solid #bae6fd;';
+
+      const leftTitle = doc.createElement('span');
+      leftTitle.textContent = '@ Exploración Smart (Examen Físico / Mental)';
+      header.appendChild(leftTitle);
+
+      const rightHint = doc.createElement('span');
+      rightHint.style.cssText = 'font-weight:normal;opacity:0.85;font-size:9.5px;';
+      rightHint.textContent = '↑↓ · Enter · Esc';
+      header.appendChild(rightHint);
+      panel.appendChild(header);
+
+      const list = doc.createElement('div');
+      list.style.cssText = 'max-height:195px;overflow-y:auto;';
+
+      matches.forEach((item, idx) => {
+        const row = doc.createElement('div');
+        const isActive = idx === activeIndex;
+        row.style.cssText =
+          'padding:4px 8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #f1f5f9;' +
+          (isActive ? 'background:#0284c7;color:#ffffff;font-weight:bold;' : 'background:#ffffff;color:#1e293b;');
+
+        const tagSpan = doc.createElement('span');
+        tagSpan.style.cssText = 'font-family:Consolas,monospace;font-size:10.5px;white-space:nowrap;' + (isActive ? 'color:#e0f2fe;' : 'color:#0284c7;font-weight:bold;');
+        tagSpan.textContent = '@' + item.key;
+        row.appendChild(tagSpan);
+
+        const labelSpan = doc.createElement('span');
+        labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:right;font-size:10.5px;opacity:' + (isActive ? '0.98' : '0.8') + ';';
+        labelSpan.textContent = item.label;
+        row.appendChild(labelSpan);
+
+        row.addEventListener('mouseenter', () => {
+          if (activeIndex !== idx) {
+            activeIndex = idx;
+            renderSuggestions();
+          }
+        });
+
+        row.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          selectTemplate(item);
+        });
+
+        list.appendChild(row);
+      });
+
+      panel.appendChild(list);
+      panel.style.display = 'block';
+      positionPanel();
+    }
+
+    function evaluateTrigger() {
+      const val = textarea.value || '';
+      const cursor = textarea.selectionStart || 0;
+      const before = val.slice(0, cursor);
+      const idx = before.lastIndexOf('@');
+
+      if (idx === -1) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      const query = before.slice(idx + 1);
+      if (query.includes('\n') || query.includes(' ') || query.length > 30) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      const normQ = normalizeSmartText(query.trim());
+      const filtered = normQ
+        ? smartData.exploraciones.filter((e) =>
+            normalizeSmartText(e.key + ' ' + e.label).includes(normQ)
+          ).slice(0, 8)
+        : smartData.exploraciones.slice(0, 8);
+
+      if (filtered.length === 0) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      triggerIndex = idx;
+      cursorAtTrigger = cursor;
+      matches = filtered;
+      if (activeIndex >= matches.length) activeIndex = 0;
+      renderSuggestions();
+    }
+
+    textarea.addEventListener('input', () => {
+      activeIndex = 0;
+      evaluateTrigger();
+    });
+
+    textarea.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none' || matches.length === 0) return;
+
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex + 1) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex - 1 + matches.length) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        selectTemplate(matches[activeIndex]);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closePanel(true);
+      }
+    }, true);
+
+    doc.addEventListener('mousedown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (!panel.contains(ev.target) && ev.target !== textarea) {
+        closePanel(false);
+      }
+    });
+
+    win.addEventListener('resize', positionPanel);
+    win.addEventListener('scroll', positionPanel, true);
+  }
 
   // Listen for live sync updates from background.js (works even when Firefox is minimized!)
   browser.runtime.onMessage.addListener((msg) => {

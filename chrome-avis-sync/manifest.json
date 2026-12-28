@@ -1,0 +1,64 @@
+{
+  "manifest_version": 3,
+  "name": "Portal Médico → AVIS & CYB Sync",
+  "version": "1.0.15",
+  "description": "Sincroniza dinámicamente Anamnesis, Exploración, Actuación, Parámetros Clínicos, Lista de Consulta (Mis Pacientes) y Exámenes CYB entre Portal Médico y AVIS en tiempo real.",
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["chrome_main_bridge.js"],
+      "all_frames": true,
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["compat.js", "smart_data.js", "content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["compat.js", "portal_reader.js"],
+      "all_frames": false,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://portal.cybserviciosmedicos.cl/*"],
+      "js": ["compat.js", "cyb_content.js"],
+      "all_frames": false,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["lib/pdf.min.mjs", "lib/pdf.worker.min.mjs"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "action": {
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Portal Médico → AVIS & CYB Sync",
+    "default_popup": "popup.html"
+  }
+}

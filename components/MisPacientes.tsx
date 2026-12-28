@@ -9,6 +9,7 @@ import {
 import { View, User } from '../types';
 import { PatientRecord } from '../services/patientStore';
 import { requestAutoStartAvisSync } from '../services/avisSyncService';
+import { setSharedGeneratorPatient } from '../services/sharedGeneratorPatient';
 
 export const PatientAvatarIcon: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
   <div className={`relative inline-flex items-center justify-center shrink-0 ${className}`}>
@@ -545,6 +546,16 @@ const MisPacientes: React.FC<MisPacientesProps> = ({ onSelectMenuItem }) => {
     (p: AvisAgendaPatient) => {
       const rowParams = { rowIndex: p.rowIndex, nhc: p.nhc, nsolic: p.nsolic };
       const mapped = mapPrestacionToPortalFicha(p.prestacion);
+
+      // Autocompletar el formulario de Receta / Certificado / Documentos con los datos del paciente
+      setSharedGeneratorPatient({
+        nombrePaciente: (p.paciente || '').trim(),
+        rutPaciente: (p.rut || '').trim(),
+        edad: '',
+        direccion: '',
+        diagnostico: '',
+        fechaNacimiento: '',
+      });
 
       // Si es Morbilidad, Poli de Descompensados, CFA o sin ficha asociada: solo abre en AVIS
       if (!mapped) {

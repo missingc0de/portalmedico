@@ -1,9 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { OnCallSchedule, SpecialEvent, User } from '../types';
-import { EventFormModal } from './EventFormModal';
-import { EventDetailsModal } from './EventDetailsModal';
-import { addCalendarEvent, updateCalendarEvent, deleteCalendarEvent, notifyUsersAboutEvent } from '../services/eventsService';
-import { ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
 
 interface OnCallCalendarProps {
   initialDate?: Date;
@@ -21,25 +18,13 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
   onCallData: propOnCallData,
   onCallScheduleData, 
   specialEventsData = {}, 
-  dynamicEvents = [], 
-  loggedInUser,
-  compact = false
 }) => {
   const onCallData = propOnCallData || onCallScheduleData || {};
   // Always default to November 2026 as requested
   const november2026Default = useMemo(() => new Date(2026, 10, 1), []);
   const [currentDisplayDate, setCurrentDisplayDate] = useState<Date>(initialDate || november2026Default);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
   
   const today = useMemo(() => new Date(), []);
-
-  // Modal states
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-  const [selectedDateForEvent, setSelectedDateForEvent] = useState<{ year: number; month: number; day: number } | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<SpecialEvent | null>(null);
-  const [editingEvent, setEditingEvent] = useState<SpecialEvent | undefined>(undefined);
 
   const monthName = useMemo(() => {
     return currentDisplayDate.toLocaleDateString('es-ES', { month: 'long' });
@@ -68,58 +53,6 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
     return lastName.toUpperCase();
   };
 
-  const handleOpenForm = (day: number, month?: number, yr?: number) => {
-    setSelectedDateForEvent({ 
-      year: yr ?? year, 
-      month: month ?? currentDisplayDate.getMonth(), 
-      day 
-    });
-    setEditingEvent(undefined);
-    setIsFormOpen(true);
-  };
-
-  const handleOpenDetails = (event: SpecialEvent, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setSelectedEvent(event);
-    setIsDetailsOpen(true);
-  };
-
-  const handleEditEvent = (event: SpecialEvent) => {
-    setSelectedDateForEvent({ year: event.year, month: event.month, day: event.day });
-    setEditingEvent(event);
-    setIsFormOpen(true);
-  };
-
-  const handleSaveEvent = async (eventData: Omit<SpecialEvent, 'id'>, notifyUsernames: string[]) => {
-    if (editingEvent) {
-      await updateCalendarEvent(editingEvent.id, eventData);
-    } else {
-      await addCalendarEvent(eventData);
-    }
-    
-    if (notifyUsernames.length > 0) {
-      notifyUsersAboutEvent(notifyUsernames, eventData.title);
-    }
-  };
-
-  const handleDeleteEvent = async (eventId: string) => {
-    await deleteCalendarEvent(eventId);
-  };
-
-  const canSeeEvent = (event: SpecialEvent) => {
-    if (!event) return false;
-    if (event.creator === 'system') return true; 
-    if (loggedInUser && event.creator === loggedInUser.username) return true;
-    if (event.isPrivate) return false;
-    const invitees = Array.isArray(event.invitees) ? event.invitees : [];
-    if (invitees.includes('all')) return true;
-    if (loggedInUser && invitees.includes(loggedInUser.username)) return true;
-    if (loggedInUser && invitees.includes(`profession:${loggedInUser.profession}`)) return true;
-    if (loggedInUser && invitees.includes(`cesfam:${loggedInUser.cesfam}`)) return true;
-    
-    return false;
-  };
-
   const getDayEvents = (targetDate: Date) => {
       const tgtYear = targetDate.getFullYear();
       const tgtMonth = targetDate.getMonth();
@@ -131,21 +64,10 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
       
       const doctors = currentMonthData?.[tgtDay] || [];
       const legacyEvents = legacyEventsMap?.[tgtDay] || [];
-      const dynamicDayEvents = (dynamicEvents || []).filter(e => e && e.year === tgtYear && e.month === tgtMonth && e.day === tgtDay && canSeeEvent(e));
-
-      const filteredDoctors = searchQuery
-        ? doctors.filter(d => typeof d === 'string' && d.toLowerCase().includes(searchQuery.toLowerCase()))
-        : doctors;
-
-      const filteredEvents = searchQuery
-        ? [...legacyEvents, ...dynamicDayEvents].filter(e => e && e.title && typeof e.title === 'string' && e.title.toLowerCase().includes(searchQuery.toLowerCase()))
-        : [...legacyEvents, ...dynamicDayEvents];
 
       return {
-          doctors: filteredDoctors,
+          doctors,
           legacyEvents,
-          dynamicDayEvents,
-          allEvents: filteredEvents
       };
   };
 
@@ -181,7 +103,7 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
         const dayOfWeekIndex = tgtDate.getDay(); // 0 is Sun, 6 is Sat
         const isWeekend = dayOfWeekIndex === 0 || dayOfWeekIndex === 6;
 
-        const { doctors, legacyEvents, dynamicDayEvents } = getDayEvents(tgtDate);
+        const { doctors, legacyEvents } = getDayEvents(tgtDate);
 
         const isCurrentDay = today.getDate() === day &&
                              today.getMonth() === currentDisplayDate.getMonth() &&
@@ -190,7 +112,7 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
         const hasFeriado = legacyEvents.some(e => !e.noBackground);
 
         // Rectangular cell styling: Sat/Sun highlighted with subtle reddish tint bg-rose-50/70 border-rose-200/80
-        let cellClasses = "relative p-1.5 h-[78px] sm:h-[86px] flex flex-col text-xs overflow-hidden rounded-md shadow-2xs border transition-all duration-150 group";
+        let cellClasses = "relative p-1.5 h-[78px] sm:h-[86px] flex flex-col text-xs overflow-hidden rounded-md shadow-2xs border transition-all duration-150";
         
         if (isCurrentDay) {
             cellClasses += " ring-2 ring-sky-500 bg-sky-50 dark:bg-[#1E1F2A] border-sky-300 dark:border-sky-500";
@@ -206,8 +128,6 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
             <div 
                 key={day} 
                 className={cellClasses}
-                onMouseEnter={() => setHoveredDay(day)}
-                onMouseLeave={() => setHoveredDay(null)}
             >
                 {/* Day Header number positioned in TOP-LEFT corner closer to edges */}
                 <div className="flex justify-between items-center mb-0.5 shrink-0 pl-0.5 pt-0.5">
@@ -218,16 +138,6 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
                     }`}>
                         {day}
                     </span>
-
-                    {hoveredDay === day && (
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); handleOpenForm(day); }}
-                        className="bg-sky-500 text-white rounded-md p-0.5 hover:bg-sky-600 transition-colors shadow-2xs cursor-pointer z-10"
-                        title="Agregar Evento"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    )}
                 </div>
 
                 {/* Day cell body listing doctors in ALL UPPERCASE (ROJAS) */}
@@ -237,8 +147,7 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
                     {legacyEvents.filter(e => e && e.title && typeof e.title === 'string' && e.creator === 'system' && !e.title.toUpperCase().startsWith('CONTINUIDAD') && !e.title.toUpperCase().startsWith('[C]')).map(evt => (
                       <div 
                         key={evt.id}
-                        onClick={(e) => handleOpenDetails(evt, e)}
-                        className={`text-[9px] uppercase font-semibold tracking-tight leading-tight cursor-pointer ${
+                        className={`text-[9px] uppercase font-semibold tracking-tight leading-tight ${
                           evt.noBackground ? 'text-sky-900' : 'text-emerald-800'
                         }`}
                         title={evt.title}
@@ -247,7 +156,7 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
                       </div>
                     ))}
 
-                    {/* Doctors on call: ALL UPPERCASE (ROJAS, VEGA) - reduced font by 1 unit to text-[10px] */}
+                    {/* Doctors on call: ALL UPPERCASE (ROJAS, VEGA) */}
                     {doctors.length > 0 && doctors.map((docName, idx) => {
                       const displayName = getLastNameUpper(docName);
                       return (
@@ -262,18 +171,6 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
                         </div>
                       );
                     })}
-
-                    {/* Custom Dynamic Events */}
-                    {dynamicDayEvents.filter(e => e && e.title && typeof e.title === 'string' && !e.title.toUpperCase().startsWith('CONTINUIDAD') && !e.title.toUpperCase().startsWith('[C]')).map((evt) => (
-                      <div 
-                        key={evt.id}
-                        onClick={(e) => handleOpenDetails(evt, e)}
-                        className="px-1 py-0.5 rounded text-[9.5px] leading-tight font-normal text-slate-600 cursor-pointer truncate shadow-2xs border bg-sky-50/80 border-sky-200 mt-0.5"
-                        title={evt.title}
-                      >
-                        {evt.title}
-                      </div>
-                    ))}
 
                 </div>
             </div>
@@ -333,28 +230,6 @@ const OnCallCalendar: React.FC<OnCallCalendarProps> = ({
   return (
     <div className="w-full font-sans">
       {renderMonthView()}
-
-      {isFormOpen && selectedDateForEvent && (
-        <EventFormModal 
-          isOpen={isFormOpen} 
-          onClose={() => setIsFormOpen(false)} 
-          onSave={handleSaveEvent} 
-          initialDate={selectedDateForEvent} 
-          loggedInUser={loggedInUser}
-          editingEvent={editingEvent}
-        />
-      )}
-
-      {isDetailsOpen && selectedEvent && (
-        <EventDetailsModal
-          isOpen={isDetailsOpen}
-          onClose={() => setIsDetailsOpen(false)}
-          event={selectedEvent}
-          loggedInUser={loggedInUser}
-          onEdit={handleEditEvent}
-          onDelete={handleDeleteEvent}
-        />
-      )}
     </div>
   );
 };

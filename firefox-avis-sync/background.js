@@ -4,7 +4,12 @@
 const BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-sync';
 const AGENDA_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-agenda';
 const COMMAND_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-command';
+const LAB_STATUS_BRIDGE_URL = 'http://127.0.0.1:8765/api/portal-lab-status';
+const LAB_IMPORT_BRIDGE_URL = 'http://127.0.0.1:8765/api/portal-lab-import';
 const POLL_INTERVAL_MS = 400;
+
+// Map<tabId, { active: boolean, source: string, updatedAt: number }>
+const portalWebLabTabs = new Map();
 
 let autoSync = true;
 let syncEmpty = false;
@@ -56,8 +61,180 @@ const FOCUS_ACTIONS = new Set([
   'open_rclinica',
 ]);
 
+let cachedPdfjsLib = null;
+
+async function parseCybPdfBytes(bytesArray, sourceUrl) {
+  if (!cachedPdfjsLib) {
+    const mod = await import(browser.runtime.getURL('lib/pdf.min.mjs'));
+    mod.GlobalWorkerOptions.workerSrc = browser.runtime.getURL('lib/pdf.worker.min.mjs');
+    cachedPdfjsLib = mod;
+  }
+  const data = bytesArray instanceof Uint8Array ? bytesArray : new Uint8Array(bytesArray);
+  const loadingTask = cachedPdfjsLib.getDocument({ data, useSystemFonts: true });
+  const doc = await loadingTask.promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    const items = [];
+    for (const it of tc.items) {
+      if (it && it.str && it.str.trim()) {
+        items.push({
+          str: it.str,
+          x: it.transform[4],
+          y: it.transform[5],
+        });
+      }
+    }
+    pages.push({ items });
+  }
+  if (typeof window.parseCybPagesToSummary !== 'function') {
+    throw new Error('Parser de CYB no disponible.');
+  }
+  return window.parseCybPagesToSummary(pages, sourceUrl || '');
+}
+
+async function checkPortalLabActive() {
+  // 1. Check cached Firefox Portal Web tabs (verify live via PING)
+  for (const [tabId, info] of Array.from(portalWebLabTabs.entries())) {
+    try {
+      const resp = await browser.tabs.sendMessage(tabId, { type: 'PORTAL_WEB_PING_LAB' });
+      if (resp && resp.active) {
+        portalWebLabTabs.set(tabId, { active: true, source: resp.source || info.source || 'Portal Médico Web', updatedAt: Date.now() });
+        return { active: true, target: 'web', tabId, source: resp.source || info.source || 'Portal Médico Web' };
+      }
+      portalWebLabTabs.delete(tabId);
+    } catch (_) {
+      portalWebLabTabs.delete(tabId);
+    }
+  }
+
+  // 2. Actively scan all open Firefox tabs (works even if extension was reloaded after Portal Médico tab opened!)
+  try {
+    const allTabs = await browser.tabs.query({});
+    for (const tab of allTabs) {
+      if (!tab.id || !tab.url || tab.url.startsWith('about:') || tab.url.startsWith('moz-extension:')) continue;
+      if (tab.url.includes('portal.cybserviciosmedicos.cl')) continue;
+      try {
+        const resp = await browser.tabs.sendMessage(tab.id, { type: 'PORTAL_WEB_PING_LAB' });
+        if (resp && resp.active) {
+          portalWebLabTabs.set(tab.id, { active: true, source: resp.source || tab.title || 'Portal Médico Web', updatedAt: Date.now() });
+          return { active: true, target: 'web', tabId: tab.id, source: resp.source || tab.title || 'Portal Médico Web' };
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+
+  // 3. Check PC WebView2 local bridge
+  try {
+    const resp = await fetch(LAB_STATUS_BRIDGE_URL, { cache: 'no-store' });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && data.active && (!data.updatedAt || Date.now() - data.updatedAt < 45000)) {
+        return { active: true, target: 'pc', source: data.source || 'Portal Médico PC' };
+      }
+    }
+  } catch (_) {}
+
+  return { active: false, target: '', source: '' };
+}
+
+async function sendLabToPortal(payload) {
+  let delivered = false;
+
+  // Ensure we know the currently active tab(s)
+  const check = await checkPortalLabActive();
+  if (check.active && check.target === 'web' && check.tabId) {
+    try {
+      const resp = await browser.tabs.sendMessage(check.tabId, {
+        type: 'PORTAL_WEB_IMPORT_LAB',
+        payload,
+      });
+      if (resp && resp.ok) delivered = true;
+    } catch (_) {
+      portalWebLabTabs.delete(check.tabId);
+    }
+  }
+
+  // Also deliver to PC WebView2 local bridge if active
+  try {
+    const stResp = await fetch(LAB_STATUS_BRIDGE_URL, { cache: 'no-store' });
+    if (stResp.ok) {
+      const st = await stResp.json();
+      if (st && st.active) {
+        const postResp = await fetch(LAB_IMPORT_BRIDGE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (postResp.ok) delivered = true;
+      }
+    }
+  } catch (_) {}
+
+  return { ok: delivered };
+}
+
+const CYB_LOGIN_URL = 'https://portal.cybserviciosmedicos.cl/PortalLoginConvenio';
+
+function formatRutCyb(raw) {
+  const clean = String(raw || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  if (clean.length < 2) return clean;
+  return clean.slice(0, -1) + '-' + clean.slice(-1);
+}
+
+async function handleOpenCybCommand(params) {
+  const formattedRut = formatRutCyb(params && params.rut ? params.rut : '');
+  if (!formattedRut) return { executed: false };
+
+  await browser.storage.local.set({
+    cybPendingSearch: {
+      rut: formattedRut,
+      expiresAt: Date.now() + 90000,
+    },
+  });
+
+  try {
+    const cybTabs = await browser.tabs.query({ url: 'https://portal.cybserviciosmedicos.cl/*' });
+    if (cybTabs && cybTabs.length > 0) {
+      const existing = cybTabs[0];
+      try {
+        await browser.tabs.update(existing.id, { active: true });
+        if (existing.windowId !== undefined) {
+          await browser.windows.update(existing.windowId, { focused: true });
+        }
+      } catch (_) {}
+
+      try {
+        const resp = await browser.tabs.sendMessage(existing.id, {
+          type: 'CYB_SEARCH_RUT',
+          rut: formattedRut,
+        });
+        if (resp && resp.executed) {
+          return { executed: true, tabId: existing.id };
+        }
+      } catch (_) {}
+
+      // Fallback: reload/navigate existing tab to login page
+      await browser.tabs.update(existing.id, { url: CYB_LOGIN_URL, active: true });
+      return { executed: true, tabId: existing.id };
+    }
+  } catch (_) {}
+
+  const created = await browser.tabs.create({ url: CYB_LOGIN_URL, active: true });
+  try {
+    if (created && created.windowId !== undefined) {
+      await browser.windows.update(created.windowId, { focused: true });
+    }
+  } catch (_) {}
+  return { executed: true, tabId: created && created.id };
+}
+
 async function executeAvisCommand(command) {
   if (!command || !command.action) return { executed: false };
+  if (command.action === 'open_cyb') {
+    return handleOpenCybCommand(command.params || {});
+  }
   const isPortadaCmd = PORTADA_ACTIONS.has(command.action);
   const shouldFocus = FOCUS_ACTIONS.has(command.action);
   const primaryMap = isPortadaCmd ? avisPortadaTabs : avisAgendaTabs;
@@ -319,6 +496,38 @@ browser.tabs.onRemoved.addListener((tabId) => {
 
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || !msg.type) return;
+
+  if (msg.type === 'CYB_PARSE_PDF') {
+    return parseCybPdfBytes(msg.bytes, msg.sourceUrl)
+      .then((text) => ({ ok: true, text }))
+      .catch((err) => ({ ok: false, error: err && err.message ? err.message : String(err) }));
+  }
+
+  if (msg.type === 'PORTAL_WEB_LAB_STATUS') {
+    if (sender && sender.tab && sender.tab.id) {
+      if (msg.active) {
+        portalWebLabTabs.set(sender.tab.id, {
+          active: true,
+          source: msg.source || 'Portal Médico Web',
+          updatedAt: Date.now(),
+        });
+      } else {
+        portalWebLabTabs.delete(sender.tab.id);
+      }
+    }
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'CYB_CHECK_PORTAL_LAB') {
+    return checkPortalLabActive();
+  }
+
+  if (msg.type === 'CYB_SEND_LAB_TO_PORTAL') {
+    return sendLabToPortal({
+      dateISO: String(msg.dateISO || ''),
+      resultsText: String(msg.resultsText || ''),
+    });
+  }
 
   if (msg.type === 'PORTAL_WEB_READY') {
     const tabId = sender && sender.tab && sender.tab.id;
