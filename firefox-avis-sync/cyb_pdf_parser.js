@@ -283,6 +283,7 @@
 
         const pruebaParts = [];
         const resParts = [];
+        const unidadParts = [];
         const rangoParts = [];
 
         for (const c of r.cells) {
@@ -290,6 +291,8 @@
             pruebaParts.push(c.str);
           } else if (c.x >= colResultadoX - 15 && c.x < colUMedidaX - 15) {
             resParts.push(c.str);
+          } else if (c.x >= colUMedidaX - 15 && c.x < colRangoX - 15) {
+            unidadParts.push(c.str);
           } else if (c.x >= colRangoX - 15 && c.x < colMetodoX - 15) {
             rangoParts.push(c.str);
           }
@@ -297,6 +300,7 @@
 
         const prueba = pruebaParts.join(' ').trim();
         const resultado = resParts.join(' ').trim();
+        const unidad = unidadParts.join(' ').trim();
         const rango = rangoParts.join(' ').trim();
 
         if (!prueba || !resultado) continue;
@@ -305,10 +309,11 @@
 
         const outOfRange = isValueOutOfRange(resultado, rango);
         const cleanVal = resultado.replace(/\*+/g, '').trim();
-        const formattedVal = cleanVal + (outOfRange ? '*' : '');
+        const valWithUnit = unidad ? `${cleanVal} ${unidad}` : cleanVal;
+        const formattedVal = valWithUnit + (outOfRange ? '*' : '');
 
         if (isOrinaCompletaPage) {
-          orinaRows.push({ prueba, resultado: cleanVal, outOfRange });
+          orinaRows.push({ prueba, resultado: valWithUnit, outOfRange });
           continue;
         }
 

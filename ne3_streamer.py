@@ -147,19 +147,75 @@ class OtoscopeStreamer:
             self.avis_agenda["seq"] += 1
             return dict(self.avis_agenda)
 
+    def _focus_or_launch_firefox_for_cyb(self):
+        """Bring running Firefox window to foreground on Windows (bypassing browser focus lock),
+        or launch Firefox directly to CYB if Firefox is not currently open."""
+        try:
+            import sys, ctypes, subprocess, shutil, os
+            if sys.platform != "win32":
+                return
+            time.sleep(0.45)  # Allow Firefox extension to create/switch to the CYB tab first
+            user32 = ctypes.windll.user32
+            found_hwnds = []
+
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+            def enum_cb(hwnd, lparam):
+                if user32.IsWindowVisible(hwnd):
+                    buf = ctypes.create_unicode_buffer(256)
+                    user32.GetClassNameW(hwnd, buf, 256)
+                    if buf.value == "MozillaWindowClass":
+                        found_hwnds.append(hwnd)
+                return True
+
+            user32.EnumWindows(enum_cb, 0)
+            if found_hwnds:
+                hwnd = found_hwnds[0]
+                SW_RESTORE = 9
+                if user32.IsIconic(hwnd):
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                # Attach thread input briefly so Windows allows SetForegroundWindow from WebView2
+                fg_hwnd = user32.GetForegroundWindow()
+                fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+                target_tid = user32.GetWindowThreadProcessId(hwnd, None)
+                if fg_tid and target_tid and fg_tid != target_tid:
+                    user32.AttachThreadInput(fg_tid, target_tid, True)
+                    user32.BringWindowToTop(hwnd)
+                    user32.SetForegroundWindow(hwnd)
+                    user32.AttachThreadInput(fg_tid, target_tid, False)
+                else:
+                    user32.BringWindowToTop(hwnd)
+                    user32.SetForegroundWindow(hwnd)
+                return
+
+            # Firefox is not running -> launch it to CYB login so the extension takes over
+            candidates = [
+                shutil.which("firefox"),
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+            ]
+            for exe in candidates:
+                if exe and os.path.exists(exe):
+                    subprocess.Popen([exe, "https://portal.cybserviciosmedicos.cl/PortalLoginConvenio"])
+                    return
+        except Exception as e:
+            print(f"[CYB] Focus/launch Firefox warning: {e}")
+
     def enqueue_avis_command(self, payload):
         with self.avis_lock:
             self.avis_command_seq += 1
+            action = str(payload.get("action", ""))
             cmd = {
                 "id": self.avis_command_seq,
-                "action": str(payload.get("action", "")),
+                "action": action,
                 "params": payload.get("params") if isinstance(payload.get("params"), dict) else {},
                 "createdAt": int(time.time() * 1000),
             }
             self.avis_commands.append(cmd)
             if len(self.avis_commands) > 20:
                 self.avis_commands = self.avis_commands[-20:]
-            return cmd
+        if action == "open_cyb":
+            threading.Thread(target=self._focus_or_launch_firefox_for_cyb, daemon=True).start()
+        return cmd
 
     def pop_avis_commands(self):
         with self.avis_lock:

@@ -762,7 +762,7 @@ const App: React.FC = () => {
     error?: string;
   } | null>(null);
 
-  const APP_VERSION = '1.6.1';
+  const APP_VERSION = '1.6.2';
   const [isPhone, setIsPhone] = useState<boolean>(() => isPhoneDevice());
   const [isDesktopFrameless, setIsDesktopFrameless] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean((window as any).pywebview)
@@ -1214,13 +1214,17 @@ const App: React.FC = () => {
       );
     } catch { }
 
-    try {
-      await fetch('http://127.0.0.1:8765/api/avis-command', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'open_cyb', params: { rut: formatted } }),
-      });
-    } catch { }
+    const cmdPayload = JSON.stringify({ action: 'open_cyb', params: { rut: formatted } });
+    for (const url of ['http://127.0.0.1:8765/api/avis-command', '/api/avis-command']) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: cmdPayload,
+        });
+        if (res.ok) break;
+      } catch { }
+    }
 
     setIsCybModalOpen(false);
   };

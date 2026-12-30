@@ -65,7 +65,7 @@ let cachedPdfjsLib = null;
 
 async function parseCybPdfBytes(bytesArray, sourceUrl) {
   if (!cachedPdfjsLib) {
-    const mod = await import(browser.runtime.getURL('lib/pdf.min.mjs'));
+    const mod = await import('./lib/pdf.min.mjs');
     mod.GlobalWorkerOptions.workerSrc = browser.runtime.getURL('lib/pdf.worker.min.mjs');
     cachedPdfjsLib = mod;
   }
@@ -224,7 +224,10 @@ async function handleOpenCybCommand(params) {
   const created = await browser.tabs.create({ url: CYB_LOGIN_URL, active: true });
   try {
     if (created && created.windowId !== undefined) {
-      await browser.windows.update(created.windowId, { focused: true });
+      const win = await browser.windows.get(created.windowId);
+      const updateOpts = { focused: true };
+      if (win && win.state === 'minimized') updateOpts.state = 'normal';
+      await browser.windows.update(created.windowId, updateOpts);
     }
   } catch (_) {}
   return { executed: true, tabId: created && created.id };

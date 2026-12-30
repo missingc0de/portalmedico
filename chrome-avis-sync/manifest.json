@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Portal Médico → AVIS & CYB Sync",
-  "version": "1.0.15",
+  "version": "1.0.18",
   "description": "Sincroniza dinámicamente Anamnesis, Exploración, Actuación, Parámetros Clínicos, Lista de Consulta (Mis Pacientes) y Exámenes CYB entre Portal Médico y AVIS en tiempo real.",
   "icons": {
     "48": "icon48.png",
