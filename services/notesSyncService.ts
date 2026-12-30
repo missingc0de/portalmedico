@@ -1,5 +1,4 @@
-import { db } from './firebase';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+// Local-only notes storage (cloud Firestore sync removed to conserve Firebase quota)
 
 export interface SyncedNote {
   id: string;
@@ -135,37 +134,11 @@ export const mergeNotesAndDeleted = (
 };
 
 export const pushNotesToFirebase = async (
-  username: string,
-  notes: SyncedNote[],
-  deletedIds?: Record<string, number>
+  _username: string,
+  _notes: SyncedNote[],
+  _deletedIds?: Record<string, number>
 ): Promise<void> => {
-  if (!username) return;
-  try {
-    const safeDeleted = deletedIds ?? loadLocalDeletedIds(username);
-    // Clean undefined fields so Firestore never rejects the payload
-    const sanitizedNotes = notes.map((n) => ({
-      id: String(n.id),
-      title: n.title || '',
-      description: n.description || '',
-      priority: n.priority || 'Media',
-      tag: n.tag || 'Hoy',
-      completed: Boolean(n.completed),
-      dateLabel: n.dateLabel || '',
-      updatedAt: getNoteTimestamp(n) || Date.now(),
-    }));
-    await setDoc(
-      doc(db, 'user_notes', username),
-      {
-        username,
-        notes: sanitizedNotes,
-        deletedIds: safeDeleted,
-        updatedAt: Date.now(),
-      },
-      { merge: true }
-    );
-  } catch (err) {
-    console.warn('Error syncing notes to Firebase (kept safely in localStorage):', err);
-  }
+  // Cloud notes sync disabled
 };
 
 export const saveNotesEverywhere = (
@@ -180,48 +153,11 @@ export const saveNotesEverywhere = (
     deletedIds[deletedNoteId] = Date.now();
     saveLocalDeletedIds(username, deletedIds);
   }
-  pushNotesToFirebase(username, notes, deletedIds);
 };
 
 export const subscribeUserNotesSync = (
-  username: string,
-  onNotesUpdated: (notes: SyncedNote[]) => void
+  _username: string,
+  _onNotesUpdated: (notes: SyncedNote[]) => void
 ): (() => void) => {
-  if (!username) return () => {};
-
-  const docRef = doc(db, 'user_notes', username);
-  return onSnapshot(
-    docRef,
-    (snap) => {
-      const localNotes = loadLocalNotes(username);
-      const localDeleted = loadLocalDeletedIds(username);
-
-      const data = snap.exists() ? (snap.data() as any) : null;
-      const remoteNotes: SyncedNote[] = Array.isArray(data?.notes) ? data.notes : [];
-      const remoteDeleted: Record<string, number> =
-        data?.deletedIds && typeof data.deletedIds === 'object' ? data.deletedIds : {};
-
-      const { mergedNotes, mergedDeleted, localChanged, remoteChanged } = mergeNotesAndDeleted(
-        localNotes,
-        remoteNotes,
-        localDeleted,
-        remoteDeleted
-      );
-
-      // Si hay datos nuevos desde Firebase (ej. creados en otro PC), guardarlos también localmente
-      if (localChanged) {
-        saveLocalNotes(username, mergedNotes);
-        saveLocalDeletedIds(username, mergedDeleted);
-        onNotesUpdated(mergedNotes);
-      }
-
-      // Si este PC tiene notas locales que faltan en Firebase (ej. creadas offline o si se borró la BD), respaldarlas en Firebase
-      if (remoteChanged && (mergedNotes.length > 0 || Object.keys(mergedDeleted).length > 0)) {
-        pushNotesToFirebase(username, mergedNotes, mergedDeleted);
-      }
-    },
-    (err) => {
-      console.warn('Notes Firebase listener error (using local notes):', err);
-    }
-  );
+  return () => {};
 };

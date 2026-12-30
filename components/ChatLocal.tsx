@@ -53,9 +53,6 @@ interface Message {
   senderBox?: string;
   senderSector?: string;
   isNudge?: boolean;
-  isPtt?: boolean;
-  audioData?: string;
-  audioDuration?: number;
   timestamp: any;
   sharedId?: string;
   status?: 'sent' | 'received' | 'read';
@@ -71,7 +68,6 @@ interface PresenceUser {
   cesfam?: string;
   status?: string;
   profilePictureUrl?: string;
-  typingTo?: string; // canal activo de escritura "general" o username
   presenceStatus?: string;
 }
 
@@ -241,53 +237,67 @@ export const getSectorColorClass = (sector?: string) => {
   return 'bg-red-500 border-red-600';
 };
 
-// Walkie-talkie / Zello-style tone feedback using Web Audio API
-const playPttBeep = (type: 'start' | 'end' | 'incoming') => {
+const getMsgTimestampMs = (ts: any): number => {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  if (ts instanceof Date) return ts.getTime();
+  return 0;
+};
+
+const loadCachedMessages = (storageKey: string): Message[] => {
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    const now = ctx.currentTime;
-
-    if (type === 'start') {
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.06);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.095);
-    } else if (type === 'incoming') {
-      osc.frequency.setValueAtTime(720, now);
-      osc.frequency.setValueAtTime(1080, now + 0.055);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.125);
-    } else {
-      // Roger beep on release / end of transmission
-      osc.frequency.setValueAtTime(980, now);
-      osc.frequency.exponentialRampToValueAtTime(660, now + 0.075);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    }
-
-    setTimeout(() => {
-      try { ctx.close(); } catch { }
-    }, 250);
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    // AudioContext unavailable or blocked
+    return [];
   }
+};
+
+const mergeAndPersistMessages = (storageKey: string, existing: Message[], incoming: Message[]): Message[] => {
+  const byKey = new Map<string, Message>();
+  const addItem = (m: Message) => {
+    if (!m) return;
+    const k = m.sharedId || m.id;
+    if (!k) return;
+    const prev = byKey.get(k);
+    if (!prev || getMsgTimestampMs(m.timestamp) >= getMsgTimestampMs(prev.timestamp)) {
+      byKey.set(k, m);
+    }
+  };
+  existing.forEach(addItem);
+  incoming.forEach(addItem);
+
+  const merged = Array.from(byKey.values()).sort(
+    (a, b) => getMsgTimestampMs(a.timestamp) - getMsgTimestampMs(b.timestamp)
+  );
+
+  try {
+    const serializable = merged.map((m) => {
+      const ms = getMsgTimestampMs(m.timestamp);
+      return {
+        ...m,
+        timestamp: ms > 0 ? { seconds: Math.floor(ms / 1000) } : m.timestamp,
+      };
+    });
+    localStorage.setItem(storageKey, JSON.stringify(serializable));
+  } catch {
+    // localStorage quota fallback: keep latest 2000 messages if storage is full
+    try {
+      const trimmed = merged.slice(-2000).map((m) => {
+        const ms = getMsgTimestampMs(m.timestamp);
+        return {
+          ...m,
+          timestamp: ms > 0 ? { seconds: Math.floor(ms / 1000) } : m.timestamp,
+        };
+      });
+      localStorage.setItem(storageKey, JSON.stringify(trimmed));
+    } catch { }
+  }
+  return merged;
 };
 
 export const ChatLocal: React.FC<ChatLocalProps> = ({
@@ -320,8 +330,10 @@ export const ChatLocal: React.FC<ChatLocalProps> = ({
   const [currentPane, setCurrentPane] = useState<'list' | 'chat'>('list');
   const [showContacts, setShowContacts] = useState(false);
   const [activeTabSub, setActiveTabSub] = useState<'mensajes' | 'contactos'>('mensajes');
-  const [messagesGeneral, setMessagesGeneral] = useState<Message[]>([]);
-  const [messagesPrivate, setMessagesPrivate] = useState<Message[]>([]);
+  const generalCacheKey = 'pm_chat_general_cache_v1';
+  const privateCacheKey = `pm_chat_private_cache_v1_${loggedInUser.username}`;
+  const [messagesGeneral, setMessagesGeneral] = useState<Message[]>(() => loadCachedMessages('pm_chat_general_cache_v1'));
+  const [messagesPrivate, setMessagesPrivate] = useState<Message[]>(() => loadCachedMessages(`pm_chat_private_cache_v1_${loggedInUser.username}`));
   const [onlineUsers, setOnlineUsers] = useState<PresenceUser[]>([]);
   const [historicalUsers, setHistoricalUsers] = useState<PresenceUser[]>([]);
   const [channelUnread, setChannelUnread] = useState<Record<string, { count: number, lastTime: any }>>({});
@@ -484,177 +496,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
   const sessionStartTime = useRef(Date.now());
 
-  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const processedNudges = useRef<Set<string>>(new Set());
-
-  // --- PTT (Push-To-Talk / Walkie-Talkie) states & refs ---
-  const [isRecordingPtt, setIsRecordingPtt] = useState(false);
-  const [pttRecordSeconds, setPttRecordSeconds] = useState(0);
-  const [isSendingPtt, setIsSendingPtt] = useState(false);
-  const [pttError, setPttError] = useState<string | null>(null);
-  const [playingPttId, setPlayingPttId] = useState<string | null>(null);
-  const [activeIncomingPtt, setActiveIncomingPtt] = useState<{ id: string; senderName: string; senderUsername: string } | null>(null);
-
-  const isPressingPttRef = useRef(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const pttStartTimeRef = useRef<number>(0);
-  const pttTimerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pttMaxTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pttTargetChannelRef = useRef<string>('');
-
-  const processedPttIdsRef = useRef<Set<string>>(new Set());
-  const pttPlaybackQueueRef = useRef<Message[]>([]);
-  const isPlayingPttQueueRef = useRef<boolean>(false);
-  const currentPttAudioRef = useRef<HTMLAudioElement | null>(null);
-
-  const stopCurrentPttAudio = useCallback(() => {
-    if (currentPttAudioRef.current) {
-      try {
-        currentPttAudioRef.current.onended = null;
-        currentPttAudioRef.current.onerror = null;
-        currentPttAudioRef.current.pause();
-        currentPttAudioRef.current.src = '';
-      } catch { }
-      currentPttAudioRef.current = null;
-    }
-    isPlayingPttQueueRef.current = false;
-    setPlayingPttId(null);
-    setActiveIncomingPtt(null);
-  }, []);
-
-  const processPttQueue = useCallback(() => {
-    if (isPlayingPttQueueRef.current) return;
-    const nextMsg = pttPlaybackQueueRef.current.shift();
-    if (!nextMsg || !nextMsg.audioData) {
-      setActiveIncomingPtt(null);
-      return;
-    }
-
-    isPlayingPttQueueRef.current = true;
-    setPlayingPttId(nextMsg.id);
-    setActiveIncomingPtt({
-      id: nextMsg.id,
-      senderName: nextMsg.senderName || nextMsg.senderUsername,
-      senderUsername: nextMsg.senderUsername,
-    });
-
-    playPttBeep('incoming');
-
-    setTimeout(() => {
-      try {
-        const audio = new Audio(nextMsg.audioData!);
-        audio.volume = 1.0;
-        currentPttAudioRef.current = audio;
-
-        const finish = () => {
-          if (currentPttAudioRef.current === audio) {
-            currentPttAudioRef.current = null;
-          }
-          isPlayingPttQueueRef.current = false;
-          setPlayingPttId(null);
-          setActiveIncomingPtt(null);
-          playPttBeep('end');
-          setTimeout(() => processPttQueue(), 180);
-        };
-
-        audio.onended = finish;
-        audio.onerror = finish;
-
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise.catch((err) => {
-            console.warn('PTT autoplay blocked or failed:', err);
-            finish();
-          });
-        }
-      } catch (err) {
-        console.warn('Error creating PTT audio:', err);
-        isPlayingPttQueueRef.current = false;
-        setPlayingPttId(null);
-        setActiveIncomingPtt(null);
-        processPttQueue();
-      }
-    }, 140);
-  }, []);
-
-  const enqueueIncomingPtt = useCallback((msg: Message) => {
-    if (!msg.isPtt || !msg.audioData || !msg.id) return;
-    if (msg.senderUsername?.toLowerCase().trim() === loggedInUser.username?.toLowerCase().trim()) return;
-    if (processedPttIdsRef.current.has(msg.id)) return;
-
-    processedPttIdsRef.current.add(msg.id);
-    pttPlaybackQueueRef.current.push(msg);
-    processPttQueue();
-  }, [loggedInUser.username, processPttQueue]);
-
-  const handleTogglePlayPttMessage = useCallback((msg: Message) => {
-    if (!msg.audioData) return;
-    if (playingPttId === msg.id) {
-      stopCurrentPttAudio();
-      return;
-    }
-    stopCurrentPttAudio();
-    try {
-      const audio = new Audio(msg.audioData);
-      audio.volume = 1.0;
-      currentPttAudioRef.current = audio;
-      setPlayingPttId(msg.id);
-      audio.onended = () => {
-        if (currentPttAudioRef.current === audio) currentPttAudioRef.current = null;
-        setPlayingPttId(null);
-      };
-      audio.onerror = () => {
-        if (currentPttAudioRef.current === audio) currentPttAudioRef.current = null;
-        setPlayingPttId(null);
-      };
-      audio.play().catch((err) => {
-        console.warn('Error playing PTT message:', err);
-        setPlayingPttId(null);
-      });
-    } catch (err) {
-      console.warn('Error creating Audio for PTT:', err);
-      setPlayingPttId(null);
-    }
-  }, [playingPttId, stopCurrentPttAudio]);
-
-  // Cleanup PTT recording & playback on unmount
-  useEffect(() => {
-    return () => {
-      if (pttTimerIntervalRef.current) clearInterval(pttTimerIntervalRef.current);
-      if (pttMaxTimeoutRef.current) clearTimeout(pttMaxTimeoutRef.current);
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      }
-      stopCurrentPttAudio();
-    };
-  }, [stopCurrentPttAudio]);
-
-  // Declarative PTT Auto-Play Handler (plays newly received PTT audio immediately)
-  useEffect(() => {
-    messagesPrivate.forEach(msg => {
-      if (msg.isPtt && msg.audioData && msg.senderUsername !== loggedInUser.username && msg.id) {
-        if (!processedPttIdsRef.current.has(msg.id)) {
-          let msgTime = Date.now();
-          if (msg.timestamp) {
-            if (typeof msg.timestamp.toMillis === 'function') {
-              msgTime = msg.timestamp.toMillis();
-            } else if (msg.timestamp.seconds) {
-              msgTime = msg.timestamp.seconds * 1000;
-            }
-          }
-
-          if (msgTime > sessionStartTime.current - 5000) {
-            enqueueIncomingPtt(msg);
-          } else {
-            // Mark historical PTT messages as already processed so they don't auto-play on login
-            processedPttIdsRef.current.add(msg.id);
-          }
-        }
-      }
-    });
-  }, [messagesPrivate, loggedInUser.username, enqueueIncomingPtt]);
+  const markedReadIdsRef = useRef<Set<string>>(new Set());
 
   // Preload sounds immediately on mount
   useEffect(() => {
@@ -788,25 +631,13 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     }
   }, [messagesGeneral, messagesPrivate, isOpen, activeChannel]);
 
-  useEffect(() => {
-    if (isOpen && activeChannel.startsWith('private_')) {
-      const partnerUsername = activeChannel.replace('private_', '');
-      const unreadMsgs = messagesPrivate.filter(m => m.senderUsername === partnerUsername && (m.status === 'sent' || m.status === 'received'));
-      if (unreadMsgs.length > 0) {
-        unreadMsgs.forEach(m => {
-          if (m.sharedId) {
-            setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', m.sharedId), { status: 'read' }, { merge: true }).catch(() => { });
-            setDoc(doc(db, 'inbox', partnerUsername, 'messages', m.sharedId), { status: 'read' }, { merge: true }).catch(() => { });
-          }
-        });
-        setUnreadCount(prev => Math.max(0, prev - unreadMsgs.length));
-      }
-    }
-  }, [isOpen, activeChannel, messagesPrivate]);
+  // Read-receipts (status: 'read') removed to eliminate unnecessary Firestore writes
 
-  // Real-time listener for My Profile
+  // One-time load for My Profile (no persistent onSnapshot)
   useEffect(() => {
-    const unsubscribe = onSnapshot(doc(db, 'user_profiles', loggedInUser.username), (snapshot) => {
+    let cancelled = false;
+    getDoc(doc(db, 'user_profiles', loggedInUser.username)).then((snapshot) => {
+      if (cancelled) return;
       if (snapshot.exists()) {
         const data = snapshot.data();
         const visName = data.visibleName || loggedInUser.fullName;
@@ -835,8 +666,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         setProfilePic(loggedInUser.profilePictureUrl || '');
         setProfilePresenceStatus('online');
       }
-    });
-    return () => unsubscribe();
+    }).catch(() => {});
+    return () => { cancelled = true; };
   }, [loggedInUser.username, loggedInUser.fullName, loggedInUser.profilePictureUrl]);
 
   useEffect(() => {
@@ -890,27 +721,29 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
     pingInterval = setInterval(() => {
       setPresenceOnline(false);
-    }, 15 * 60 * 1000); // 15 minutos (solo presence, sin reescribir chat_users)
+    }, 30 * 60 * 1000); // 30 minutos (solo presence, sin reescribir chat_users)
 
     const handleBeforeUnload = () => setPresenceOffline();
 
-    // Listen to historical users
-    const unsubscribeHistory = onSnapshot(query(collection(db, 'chat_users')), (snapshot) => {
+    // One-time load of historical users (no persistent onSnapshot on chat_users)
+    let cancelledHistory = false;
+    getDocs(query(collection(db, 'chat_users'))).then((snapshot) => {
+      if (cancelledHistory) return;
       const usersData: PresenceUser[] = [];
       snapshot.forEach((doc) => {
         usersData.push({ id: doc.id, ...doc.data() } as PresenceUser);
       });
       setHistoricalUsers(usersData);
-    });
+    }).catch(() => {});
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
+      cancelledHistory = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       if (pingInterval) clearInterval(pingInterval);
       setPresenceOffline();
-      unsubscribeHistory();
     };
-  }, [loggedInUser.username, loggedInUser.fullName, loggedInUser.profession, loggedInUser.cesfam, computerBox, computerSector, myProfile.status, myProfile.visibleName, myProfile.profilePictureUrl]);
+  }, [loggedInUser.username, loggedInUser.fullName, loggedInUser.profession, loggedInUser.cesfam, computerBox, computerSector]);
 
   // Listen to online users
   useEffect(() => {
@@ -963,14 +796,19 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
   useEffect(() => {
     const cleanupOldMessages = async () => {
       try {
+        const lastCleanupKey = `pm_chat_cleanup_${loggedInUser.username}`;
+        const lastRun = Number(localStorage.getItem(lastCleanupKey) || '0');
+        if (Date.now() - lastRun < 24 * 60 * 60 * 1000) return;
+        localStorage.setItem(lastCleanupKey, String(Date.now()));
+
         const cutoffDate = new Date();
         cutoffDate.setDate(cutoffDate.getDate() - 3);
 
-        const inboxQuery = query(collection(db, 'inbox', loggedInUser.username, 'messages'), where('timestamp', '<', cutoffDate), limit(100));
+        const inboxQuery = query(collection(db, 'inbox', loggedInUser.username, 'messages'), where('timestamp', '<', cutoffDate), limit(40));
         const inboxSnap = await getDocs(inboxQuery);
         inboxSnap.forEach(d => deleteDoc(d.ref));
 
-        const generalQuery = query(collection(db, 'messages'), where('timestamp', '<', cutoffDate), limit(100));
+        const generalQuery = query(collection(db, 'messages'), where('timestamp', '<', cutoffDate), limit(40));
         const generalSnap = await getDocs(generalQuery);
         generalSnap.forEach(d => deleteDoc(d.ref));
       } catch (e) {
@@ -980,14 +818,14 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
     const timer = setTimeout(() => {
       cleanupOldMessages();
-    }, 10000);
+    }, 15000);
 
     return () => clearTimeout(timer);
   }, [loggedInUser.username]);
 
   // Listen to General messages
   useEffect(() => {
-    const q = query(collection(db, 'messages'), orderBy('timestamp', 'desc'), limit(80));
+    const q = query(collection(db, 'messages'), orderBy('timestamp', 'desc'), limit(40));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const msgsData: Message[] = [];
       let playedNotification = false;
@@ -997,7 +835,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         const data = doc.data() as Message;
         msgsData.push({ id: doc.id, ...data } as Message);
       });
-      setMessagesGeneral(msgsData.reverse());
+      setMessagesGeneral((prev) => mergeAndPersistMessages(generalCacheKey, prev, msgsData));
 
       snapshot.docChanges().forEach(change => {
         if (change.type === 'added' && !isFirstLoadGeneral.current) {
@@ -1033,7 +871,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
   // Listen to Private Inbox messages
   useEffect(() => {
-    const q = query(collection(db, 'inbox', loggedInUser.username, 'messages'), orderBy('timestamp', 'desc'), limit(150));
+    const q = query(collection(db, 'inbox', loggedInUser.username, 'messages'), orderBy('timestamp', 'desc'), limit(60));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const msgsData: Message[] = [];
       let playedNotification = false;
@@ -1043,17 +881,9 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         const data = doc.data() as Message;
         msgsData.push({ id: doc.id, ...data } as Message);
       });
-      setMessagesPrivate(msgsData.reverse());
+      setMessagesPrivate((prev) => mergeAndPersistMessages(privateCacheKey, prev, msgsData));
 
       snapshot.docChanges().forEach(change => {
-        if (change.type === 'added' || change.type === 'modified') {
-          const newMsg = change.doc.data() as Message;
-          if (newMsg.receiverUsername === loggedInUser.username && newMsg.status === 'sent' && newMsg.sharedId) {
-            setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', newMsg.sharedId), { status: 'received' }, { merge: true }).catch(() => { });
-            setDoc(doc(db, 'inbox', newMsg.senderUsername, 'messages', newMsg.sharedId), { status: 'received' }, { merge: true }).catch(() => { });
-          }
-        }
-
         if (change.type === 'added' && !isFirstLoadPrivate.current) {
           const newMsg = change.doc.data() as Message;
           if (newMsg.senderUsername?.toLowerCase().trim() !== loggedInUser.username?.toLowerCase().trim()) {
@@ -1064,8 +894,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
             if (newMsg.isNudge) {
               showChatNudgeNotification(newMsg.senderName || newMsg.senderUsername);
               triggerNudge(newMsg.senderUsername, false);
-            } else if (newMsg.isPtt && newMsg.audioData) {
-              enqueueIncomingPtt({ ...newMsg, id: change.doc.id });
             } else {
               playedNotification = true;
               notificationMsg = newMsg;
@@ -1080,7 +908,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       isFirstLoadPrivate.current = false;
     });
     return () => unsubscribe();
-  }, [loggedInUser.username, triggerNudge, enqueueIncomingPtt]);
+  }, [loggedInUser.username, triggerNudge]);
 
   // High-frequency watchdog for rapid background/locked message and nudge detection
   useEffect(() => {
@@ -1112,8 +940,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                 if (msg.isNudge) {
                   showChatNudgeNotification(msg.senderName || msg.senderUsername);
                   triggerNudge(msg.senderUsername, false);
-                } else if (msg.isPtt && msg.audioData) {
-                  enqueueIncomingPtt(msg);
                 } else {
                   showChatMessageNotification(msg.senderName, msg.text);
                 }
@@ -1142,14 +968,14 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       isCancelled = true;
       if (appStateSub && appStateSub.remove) appStateSub.remove();
     };
-  }, [loggedInUser.username, triggerNudge, enqueueIncomingPtt]);
+  }, [loggedInUser.username, triggerNudge]);
 
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     messagesEndRef.current?.scrollIntoView({ behavior });
   };
 
-  const sendMessage = async (text: string, isNudge: boolean = false) => {
+  const sendMessage = async (text: string, isNudge: boolean = false): Promise<boolean> => {
     try {
       const sharedId = Date.now().toString() + Math.random().toString(36).substring(2);
       const payload: any = {
@@ -1165,218 +991,37 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
         sharedId: sharedId
       };
 
+      const withTimeout = <T,>(p: Promise<T>, ms = 7000): Promise<T> =>
+        Promise.race([
+          p,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('RESOURCE_EXHAUSTED_TIMEOUT')), ms)
+          ),
+        ]);
+
       if (activeChannel === 'general') {
-        await addDoc(collection(db, 'messages'), payload);
+        await withTimeout(addDoc(collection(db, 'messages'), payload));
       } else if (activeChannel.startsWith('private_')) {
         const partnerUsername = activeChannel.replace('private_', '');
 
         // Write to Partner's inbox
         payload.receiverUsername = partnerUsername;
-        await setDoc(doc(db, 'inbox', partnerUsername, 'messages', sharedId), payload);
-        // Write to My Inbox
-        await setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', sharedId), payload);
+        await withTimeout(Promise.all([
+          setDoc(doc(db, 'inbox', partnerUsername, 'messages', sharedId), payload),
+          setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', sharedId), payload),
+        ]));
       }
+      return true;
     } catch (error: any) {
       console.error("Error sending message: ", error);
-      alert(`ERROR DEL SERVIDOR: No se pudo enviar el mensaje.\n\nMensaje técnico de Firebase: "${error?.message || error}"`);
-    }
-  };
-
-  const sendPttMessage = async (audioData: string, durationSec: number, partnerUsername: string) => {
-    setIsSendingPtt(true);
-    try {
-      const sharedId = Date.now().toString() + Math.random().toString(36).substring(2);
-      const payload: any = {
-        text: `🎙️ Audio PTT (${durationSec}s)`,
-        senderName: myProfile.visibleName || loggedInUser.fullName,
-        senderUsername: loggedInUser.username,
-        receiverUsername: partnerUsername,
-        senderProfession: loggedInUser.profession,
-        senderBox: computerBox,
-        senderSector: computerSector,
-        isNudge: false,
-        isPtt: true,
-        audioData,
-        audioDuration: durationSec,
-        timestamp: serverTimestamp(),
-        status: 'sent',
-        sharedId
-      };
-
-      // Write to Partner's inbox
-      await setDoc(doc(db, 'inbox', partnerUsername, 'messages', sharedId), payload);
-      // Write to My Inbox
-      await setDoc(doc(db, 'inbox', loggedInUser.username, 'messages', sharedId), payload);
-    } catch (error: any) {
-      console.error("Error sending PTT message: ", error);
-      setPttError('Error al enviar audio PTT');
-      setTimeout(() => setPttError(null), 3000);
-    } finally {
-      setIsSendingPtt(false);
-    }
-  };
-
-  const stopPttRecording = useCallback(() => {
-    isPressingPttRef.current = false;
-    if (pttTimerIntervalRef.current) {
-      clearInterval(pttTimerIntervalRef.current);
-      pttTimerIntervalRef.current = null;
-    }
-    if (pttMaxTimeoutRef.current) {
-      clearTimeout(pttMaxTimeoutRef.current);
-      pttMaxTimeoutRef.current = null;
-    }
-
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      try {
-        recorder.stop();
-      } catch (e) {
-        console.warn('Error stopping MediaRecorder:', e);
+      const msgStr = String(error?.message || error || '');
+      if (msgStr.includes('RESOURCE_EXHAUSTED') || msgStr.includes('Quota') || msgStr.includes('429')) {
+        alert('Cuota diaria de escrituras de Firebase agotada (límite gratuito de 20.000 escrituras/día). Se restablece automáticamente a las 05:00 AM (hora Chile) o activando el plan Blaze en Firebase Console.');
+      } else {
+        alert(`ERROR DEL SERVIDOR: No se pudo enviar el mensaje.\n\nMensaje técnico de Firebase: "${msgStr}"`);
       }
-    } else if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      mediaStreamRef.current = null;
+      return false;
     }
-    setIsRecordingPtt(false);
-    setPttRecordSeconds(0);
-  }, []);
-
-  const startPttRecording = useCallback(async () => {
-    if (!activeChannel.startsWith('private_') || isSendingPtt) return;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') return;
-
-    isPressingPttRef.current = true;
-    pttTargetChannelRef.current = activeChannel;
-    setPttError(null);
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setPttError('Micrófono no disponible en este dispositivo');
-      setTimeout(() => setPttError(null), 3000);
-      isPressingPttRef.current = false;
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        }
-      });
-
-      // If the user already released the button while waiting for mic permission/init
-      if (!isPressingPttRef.current) {
-        stream.getTracks().forEach(t => t.stop());
-        return;
-      }
-
-      mediaStreamRef.current = stream;
-      audioChunksRef.current = [];
-
-      const preferredTypes = [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/mp4',
-        'audio/ogg;codecs=opus',
-      ];
-      const mimeType = preferredTypes.find(
-        t => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)
-      ) || '';
-
-      const recorderOptions: MediaRecorderOptions = mimeType
-        ? { mimeType, audioBitsPerSecond: 24000 }
-        : { audioBitsPerSecond: 24000 };
-
-      const recorder = new MediaRecorder(stream, recorderOptions);
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          audioChunksRef.current.push(ev.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        if (mediaStreamRef.current) {
-          mediaStreamRef.current.getTracks().forEach(t => t.stop());
-          mediaStreamRef.current = null;
-        }
-        mediaRecorderRef.current = null;
-
-        const elapsedMs = Date.now() - pttStartTimeRef.current;
-        const durationSec = Math.max(1, Math.round(elapsedMs / 1000));
-        const chunks = audioChunksRef.current;
-        audioChunksRef.current = [];
-
-        if (elapsedMs < 250 || chunks.length === 0) {
-          setPttError('Mantén presionado PTT para hablar');
-          setTimeout(() => setPttError(null), 2200);
-          return;
-        }
-
-        playPttBeep('end');
-
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const base64Audio = reader.result as string;
-          if (!base64Audio) return;
-          if (base64Audio.length > 900000) {
-            setPttError('Audio demasiado largo (máx. 60s)');
-            setTimeout(() => setPttError(null), 3000);
-            return;
-          }
-          const targetChannel = pttTargetChannelRef.current;
-          if (targetChannel.startsWith('private_')) {
-            const partnerUsername = targetChannel.replace('private_', '');
-            sendPttMessage(base64Audio, durationSec, partnerUsername);
-          }
-        };
-        reader.readAsDataURL(blob);
-      };
-
-      playPttBeep('start');
-      pttStartTimeRef.current = Date.now();
-      setIsRecordingPtt(true);
-      setPttRecordSeconds(0);
-      recorder.start(100);
-
-      pttTimerIntervalRef.current = setInterval(() => {
-        const secs = Math.floor((Date.now() - pttStartTimeRef.current) / 1000);
-        setPttRecordSeconds(secs);
-      }, 250);
-
-      // Safety cap at 60 seconds so Firestore doc stays well under 1MB
-      pttMaxTimeoutRef.current = setTimeout(() => {
-        stopPttRecording();
-      }, 60000);
-    } catch (err: any) {
-      console.error('Error accessing microphone for PTT:', err);
-      isPressingPttRef.current = false;
-      setIsRecordingPtt(false);
-      setPttError('Permiso de micrófono denegado o no detectado');
-      setTimeout(() => setPttError(null), 3500);
-    }
-  }, [activeChannel, isSendingPtt, stopPttRecording]);
-
-  const handlePttPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch { }
-    startPttRecording();
-  };
-
-  const handlePttPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch { }
-    stopPttRecording();
   };
 
   const validateProfile = () => {
@@ -1501,9 +1146,11 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     if (!newMessage.trim()) return;
     const textToSend = newMessage;
     setNewMessage('');
-    setDoc(doc(db, 'chat_presence', loggedInUser.username), { typingTo: '' }, { merge: true });
     setMentionQuery(null);
-    await sendMessage(textToSend, false);
+    const ok = await sendMessage(textToSend, false);
+    if (!ok) {
+      setNewMessage((prev) => prev || textToSend);
+    }
   };
 
   const handleSendNudge = async () => {
@@ -1515,7 +1162,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
   const formatTime = (timestamp: any) => {
     if (!timestamp) return '';
-    const date = timestamp?.toDate ? timestamp.toDate() : new Date();
+    const ms = getMsgTimestampMs(timestamp);
+    const date = ms > 0 ? new Date(ms) : new Date();
     return date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
   };
 
@@ -1546,14 +1194,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setNewMessage(val);
-
-    const channelTarget = activeChannel.startsWith('private_') ? activeChannel.replace('private_', '') : activeChannel;
-    setDoc(doc(db, 'chat_presence', loggedInUser.username), { typingTo: channelTarget }, { merge: true });
-
-    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => {
-      setDoc(doc(db, 'chat_presence', loggedInUser.username), { typingTo: '' }, { merge: true });
-    }, 2000);
 
     const cursorPos = e.target.selectionStart;
     const textBeforeCursor = val.slice(0, cursorPos);
@@ -2726,63 +2366,9 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                                   <div className="absolute -right-2 bottom-1.5 w-0 h-0 border-y-[6px] border-y-transparent border-l-[8px] border-l-sky-100 drop-shadow-xs" />
                                 )}
 
-                                {msg.isPtt && msg.audioData ? (
-                                  <div className="flex items-center gap-2.5 py-0.5 min-w-[175px]">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleTogglePlayPttMessage(msg)}
-                                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${playingPttId === msg.id
-                                          ? 'bg-red-600 text-white animate-pulse'
-                                          : 'bg-red-600 hover:bg-red-700 text-white'
-                                        }`}
-                                      title={playingPttId === msg.id ? 'Detener audio PTT' : 'Reproducir audio PTT'}
-                                    >
-                                      {playingPttId === msg.id ? (
-                                        <Square className="w-3.5 h-3.5 fill-current" />
-                                      ) : (
-                                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                                      )}
-                                    </button>
-                                    <div className="flex flex-col flex-1 min-w-0">
-                                      <div className="flex items-center gap-1.5">
-                                        <Radio className={`w-3.5 h-3.5 text-red-600 shrink-0 ${playingPttId === msg.id ? 'animate-pulse' : ''}`} />
-                                        <span className="text-xs font-extrabold text-red-700 tracking-wide uppercase">
-                                          PTT
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-slate-500">
-                                          {msg.audioDuration ? `${msg.audioDuration}s` : 'Audio'}
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center gap-0.5 mt-1 h-2.5">
-                                        {[35, 70, 50, 95, 65, 85, 40, 75, 55, 90, 45, 60].map((h, idx) => (
-                                          <span
-                                            key={idx}
-                                            className={`w-1 rounded-full transition-all ${playingPttId === msg.id
-                                                ? 'bg-red-500 animate-pulse'
-                                                : 'bg-red-300/90'
-                                              }`}
-                                            style={{ height: `${h}%` }}
-                                          />
-                                        ))}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="mb-0.5 leading-relaxed">{renderMessageText(msg.text)}</div>
-                                )}
+                                <div className="mb-0.5 leading-relaxed">{renderMessageText(msg.text)}</div>
                                 <div className={`self-end flex items-center space-x-1 text-[9px] -mb-0.5 mt-0.5 ${isMe ? 'text-sky-700/70 font-medium' : 'text-slate-400/90'}`}>
                                   <span>{formatTime(msg.timestamp)}</span>
-                                  {isMe && activeChannel.startsWith('private_') && (
-                                    <span className="font-bold leading-none flex items-center h-full">
-                                      {msg.status === 'read' ? (
-                                        <span className="text-blue-500 text-[10px] tracking-tighter">✓✓</span>
-                                      ) : msg.status === 'received' ? (
-                                        <span className="text-slate-400 text-[10px] tracking-tighter">✓✓</span>
-                                      ) : (
-                                        <span className="text-slate-400 text-[10px]">✓</span>
-                                      )}
-                                    </span>
-                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2793,15 +2379,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                   )}
                   <div ref={messagesEndRef} />
                 </div>
-
-                {/* Typing indicator */}
-                {activeChannel !== 'archivos_recibidos' && (
-                  <div className="h-5 px-3 bg-[#e8f2fc] text-[10px] text-[#2c539e] italic flex items-center border-t border-[#c6d7ed] shrink-0 select-none">
-                    {onlineUsers.some(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))
-                      ? onlineUsers.find(u => u.id !== loggedInUser.username && u.typingTo === (activeChannel.startsWith('private_') ? loggedInUser.username : activeChannel))?.fullName + " está escribiendo..."
-                      : ""}
-                  </div>
-                )}
 
                 {/* Toolbar */}
                 {canSendMessages && activeChannel !== 'archivos_recibidos' && (
@@ -2913,38 +2490,9 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                       />
                       <div className="flex justify-between items-center gap-2">
                         <div className="text-[9px] text-slate-400 font-medium select-none truncate min-w-0">
-                          {isRecordingPtt ? (
-                            <span className="text-red-600 font-bold flex items-center gap-1 animate-pulse">
-                              <span className="w-2 h-2 rounded-full bg-red-600 inline-block shrink-0" />
-                              <span className="truncate">Transmitiendo ({pttRecordSeconds}s)...</span>
-                            </span>
-                          ) : isSendingPtt ? (
-                            <span className="text-sky-600 font-bold">Enviando PTT...</span>
-                          ) : pttError ? (
-                            <span className="text-red-600 font-semibold truncate">{pttError}</span>
-                          ) : (
-                            'Ej: :) :D (L) (8) k9 (H) (6) (A) (C)'
-                          )}
+                          Ej: :) :D (L) (8) k9 (H) (6) (A) (C)
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {activeChannel.startsWith('private_') && (
-                            <button
-                              type="button"
-                              onPointerDown={handlePttPointerDown}
-                              onPointerUp={handlePttPointerUp}
-                              onPointerCancel={handlePttPointerUp}
-                              onContextMenu={(e) => e.preventDefault()}
-                              disabled={isSendingPtt}
-                              title="Mantén presionado para hablar (Walkie-Talkie PTT)"
-                              className={`px-3.5 py-1.5 font-bold rounded border shadow-sm text-sm transition-all cursor-pointer select-none touch-none flex items-center gap-1.5 text-white ${isRecordingPtt
-                                  ? 'bg-red-700 border-red-900 ring-2 ring-red-400 scale-95 animate-pulse'
-                                  : 'bg-red-600 hover:bg-red-700 active:bg-red-800 border-red-700'
-                                } disabled:opacity-50 disabled:cursor-not-allowed`}
-                            >
-                              <Mic className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isRecordingPtt ? `PTT ${pttRecordSeconds}s` : 'PTT'}</span>
-                            </button>
-                          )}
                           <button
                             type="submit"
                             disabled={!newMessage.trim()}
@@ -3060,33 +2608,6 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       )}
 
       {/* Unificated Profile Dialog handled globally */}
-
-      {/* LIVE INCOMING PTT (WALKIE-TALKIE) FLOATING INDICATOR */}
-      {activeIncomingPtt && (
-        <div
-          className="fixed top-4 right-4 z-[99999] bg-red-600 text-white px-4 py-2.5 rounded-xl shadow-2xl border-2 border-red-400 flex items-center gap-3 animate-pulse"
-          style={{ maxWidth: '320px' }}
-        >
-          <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-            <Volume2 className="w-5 h-5 text-white" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-black uppercase tracking-wider text-red-100 flex items-center gap-1">
-              <Radio className="w-3 h-3 shrink-0" />
-              <span>PTT En Vivo</span>
-            </div>
-            <div className="text-xs font-bold truncate">{activeIncomingPtt.senderName}</div>
-          </div>
-          <button
-            type="button"
-            onClick={stopCurrentPttAudio}
-            className="p-1.5 rounded-lg bg-red-800/80 hover:bg-red-900 text-white transition-colors cursor-pointer shrink-0"
-            title="Detener reproducción PTT"
-          >
-            <Square className="w-3.5 h-3.5 fill-current" />
-          </button>
-        </div>
-      )}
 
       {/* LOGIN TOASTS FALLBACK STACKED ON Y AXIS (solo en PC / escritorio / navegador) */}
       {!isPhoneDevice() && (

@@ -34,7 +34,7 @@ import {
   saveNotesEverywhere,
   subscribeUserNotesSync,
 } from '../services/notesSyncService';
-import { collection, query, orderBy, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 
 interface Aviso {
   id: string;
@@ -114,7 +114,7 @@ const MainMenuDashboard: React.FC<MainMenuDashboardProps> = ({
   const [avisos, setAvisos] = useState<Aviso[]>([]);
 
   useEffect(() => {
-    const q = query(collection(db, 'dashboard_avisos'), orderBy('timestamp', 'desc'));
+    const q = query(collection(db, 'dashboard_avisos'), orderBy('timestamp', 'desc'), limit(25));
     const unsub = onSnapshot(q, (snapshot) => {
       const list: Aviso[] = [];
       snapshot.forEach(docSnap => {

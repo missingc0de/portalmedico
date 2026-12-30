@@ -6,7 +6,7 @@ import {
   saveNotesEverywhere,
   subscribeUserNotesSync,
 } from '../services/notesSyncService';
-import { collection, query, orderBy, onSnapshot, addDoc, setDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, getDocs, addDoc, setDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { LinkedInDefaultAvatar } from './ChatLocal';
 import OnCallCalendar from './OnCallCalendar';
 import AutomaticTranscriber from './AutomaticTranscriber';
@@ -409,8 +409,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   }, []);
 
   useEffect(() => {
-    const q = query(collection(db, 'chat_users'));
-    const unsub = onSnapshot(q, (snap) => {
+    let cancelled = false;
+    getDocs(query(collection(db, 'chat_users'))).then((snap) => {
+      if (cancelled) return;
       const list: OnlineMember[] = [];
       snap.forEach((d) => {
         const data = d.data() as any;
@@ -433,8 +434,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         });
       });
       setAllChatUsers(list);
-    }, () => { });
-    return () => unsub();
+    }).catch(() => { });
+    return () => { cancelled = true; };
   }, []);
 
   // --- Avisos from Firestore (dashboard_avisos) ---
@@ -461,7 +462,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
-    const q = query(collection(db, 'dashboard_avisos'), orderBy('timestamp', 'desc'));
+    const q = query(collection(db, 'dashboard_avisos'), orderBy('timestamp', 'desc'), limit(25));
     const unsub = onSnapshot(q, (snap) => {
       const items: AvisoItem[] = [];
       snap.forEach((d) => {

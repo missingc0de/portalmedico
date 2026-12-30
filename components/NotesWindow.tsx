@@ -168,22 +168,12 @@ export const NotesWindow: React.FC<NotesWindowProps> = ({ isOpen, onClose, usern
   const titleInputRef = useRef<HTMLInputElement>(null);
   const saveTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ── Persistence & Sync ──────────────────────────────────────────────────────────
+  // ── Persistence (local-only, no Firebase sync) ────────────────────────────────
   const persist = useCallback((list: Note[]) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch { /* quota */ }
-    if (username) {
-      const maxUpdated = list.reduce((max, n) => Math.max(max, n.updatedAt || 0), 0);
-      setDoc(doc(db, 'notes_backup', username), {
-        notes: list,
-        updatedAt: maxUpdated
-      }, { merge: true }).catch(err => {
-        console.error("Error backing up notes to cloud:", err);
-      });
-    }
-  }, [username]);
+  }, []);
 
   useEffect(() => {
-    // 1. Initial load from localStorage
     let localList: Note[] = [];
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -206,49 +196,7 @@ export const NotesWindow: React.FC<NotesWindowProps> = ({ isOpen, onClose, usern
       setActiveNoteId(welcome.id);
       persist(localList);
     }
-
-    // 2. Fetch from cloud database and merge/sync
-    const fetchCloudNotes = async () => {
-      if (!username) return;
-      try {
-        const docRef = doc(db, 'notes_backup', username);
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const cloudData = docSnap.data();
-          const cloudList: Note[] = cloudData.notes || [];
-          const cloudUpdatedAt: number = cloudData.updatedAt || 0;
-
-          const localMaxUpdated = localList.reduce((max, n) => Math.max(max, n.updatedAt || 0), 0);
-          const isLocalDefault = localList.length === 1 && localList[0].title === 'Sin título' && localList[0].content === '';
-
-          if (cloudList.length > 0 && (cloudUpdatedAt > localMaxUpdated || isLocalDefault)) {
-            setNotes(cloudList);
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudList)); } catch { }
-            if (cloudList.length > 0) {
-              setActiveNoteId(cloudList[0].id);
-            }
-          } else if (localList.length > 0 && localMaxUpdated > cloudUpdatedAt) {
-            await setDoc(doc(db, 'notes_backup', username), {
-              notes: localList,
-              updatedAt: localMaxUpdated
-            }, { merge: true });
-          }
-        } else {
-          if (localList.length > 0) {
-            const localMaxUpdated = localList.reduce((max, n) => Math.max(max, n.updatedAt || 0), 0);
-            await setDoc(doc(db, 'notes_backup', username), {
-              notes: localList,
-              updatedAt: localMaxUpdated
-            }, { merge: true });
-          }
-        }
-      } catch (err) {
-        console.error("Error fetching/syncing cloud notes:", err);
-      }
-    };
-
-    fetchCloudNotes();
-  }, [username, persist]);
+  }, [persist]);
 
   const activeNote = notes.find(n => n.id === activeNoteId) ?? null;
 

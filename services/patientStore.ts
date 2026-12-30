@@ -1,6 +1,5 @@
 import { getChileDDMMYYYY, getChileDateTime } from './dateService';
-import { db } from './firebase';
-import { collection, doc, setDoc, deleteDoc, onSnapshot, getDocs } from 'firebase/firestore';
+// Local-only patient store (cloud Firestore sync removed to conserve Firebase quota)
 
 export interface SavedFichaEntry {
   id: string;
@@ -158,76 +157,8 @@ const sanitizeForFirestore = (obj: any): any => {
   return cleaned;
 };
 
-// Start Firestore real-time listener
-let isListenerInitialized = false;
-const initCloudListener = () => {
-  if (isListenerInitialized) return;
-  isListenerInitialized = true;
-
-  try {
-    const colRef = collection(db, PATIENTS_COLLECTION);
-    onSnapshot(colRef, (snapshot) => {
-      const cloudList: PatientRecord[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as PatientRecord;
-        if (data && (data.rut || data.nombre)) {
-          const id = data.id || docSnap.id;
-
-          let anamnesis = data.anamnesis || '';
-          let exploracion = data.exploracion || '';
-          let actuacion = data.actuacion || '';
-
-          if (!anamnesis && !exploracion && !actuacion && data.anamnesisGeneral) {
-            const raw = data.anamnesisGeneral;
-            if (raw.includes('ANAMNESIS:') || raw.includes('EXPLORACIÓN:') || raw.includes('ACTUACIÓN:')) {
-              const p1 = raw.indexOf('ANAMNESIS:');
-              const p2 = raw.indexOf('EXPLORACIÓN:');
-              const p3 = raw.indexOf('ACTUACIÓN:');
-              if (p1 !== -1 && p2 !== -1 && p3 !== -1) {
-                anamnesis = raw.slice(p1 + 10, p2).trim();
-                exploracion = raw.slice(p2 + 12, p3).trim();
-                actuacion = raw.slice(p3 + 10).trim();
-              } else {
-                anamnesis = raw;
-              }
-            } else {
-              anamnesis = raw;
-            }
-          }
-
-          cloudList.push({
-            ...data,
-            id,
-            nombre: data.nombre ? data.nombre.toUpperCase().trim() : 'PACIENTE SIN NOMBRE',
-            rut: (data.rut || '').trim(),
-            fechaCreacion: data.fechaCreacion || data.fechaUltimaAtencion || 'Sin fecha',
-            tipoFicha: data.tipoFicha || data.ultimaPrestacion || 'Ficha Clínica',
-            anamnesis,
-            exploracion,
-            actuacion,
-          });
-        }
-      });
-
-      // Sort by creation date or ID descending
-      cloudList.sort((a, b) => (b.fechaCreacion || b.id || '').localeCompare(a.fechaCreacion || a.id || ''));
-
-      if (cloudList.length > 0) {
-        memoryPatientsCache = cloudList;
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudList));
-        } catch (e) {
-          console.error('Error saving patients backup to localStorage:', e);
-        }
-        patientStore._notify(cloudList);
-      }
-    }, (error) => {
-      console.warn("Firestore patient listener warning (using local fallback):", error);
-    });
-  } catch (err) {
-    console.error("Failed to initialize Firestore patient listener:", err);
-  }
-};
+// Cloud Firestore sync disabled — local-only storage
+const initCloudListener = () => {};
 
 export const patientStore = {
   getLocalBackup(): PatientRecord[] {
@@ -255,15 +186,8 @@ export const patientStore = {
     return local;
   },
 
-  async uploadToCloud(record: PatientRecord): Promise<void> {
-    try {
-      const docId = record.id;
-      const docRef = doc(db, PATIENTS_COLLECTION, docId);
-      const cleanData = sanitizeForFirestore(record);
-      await setDoc(docRef, cleanData, { merge: true });
-    } catch (e) {
-      console.error('Error uploading patient record to Firestore:', e);
-    }
+  async uploadToCloud(_record: PatientRecord): Promise<void> {
+    // Cloud sync disabled
   },
 
   savePatient(data: Partial<PatientRecord> & { rut: string; nombre?: string }): PatientRecord {
@@ -420,18 +344,6 @@ export const patientStore = {
       console.error('Error deleting patient from localStorage:', e);
     }
     this._notify(list);
-
-    // Delete from Firestore Online Cloud
-    try {
-      const docRef = doc(db, PATIENTS_COLLECTION, clean);
-      deleteDoc(docRef).catch(err => console.error("Error deleting doc in Firestore:", err));
-      if (clean.includes('-') || clean.length < 15) {
-        const legacyDocRef = doc(db, PATIENTS_COLLECTION, sanitizeRutForDocId(clean));
-        deleteDoc(legacyDocRef).catch(() => {});
-      }
-    } catch (e) {
-      console.error("Error calling deleteDoc:", e);
-    }
   },
 
   findPatientByRut(rut: string): PatientRecord | undefined {

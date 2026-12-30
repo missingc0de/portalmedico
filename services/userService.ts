@@ -15,14 +15,17 @@ export const registerCloudUser = async (user: User): Promise<void> => {
 };
 
 export const subscribeToCloudUsers = (callback: (users: User[]) => void) => {
+    let cancelled = false;
     const q = query(collection(db, USER_COLLECTION));
-    return onSnapshot(q, (snapshot) => {
+    getDocs(q).then((snapshot) => {
+        if (cancelled) return;
         const cloudUsers: User[] = [];
         snapshot.forEach((doc) => {
             cloudUsers.push(doc.data() as User);
         });
         callback(cloudUsers);
-    }, (error) => {
-        console.error("Error al escuchar usuarios en la nube:", error);
+    }).catch((error) => {
+        console.error("Error al leer usuarios en la nube:", error);
     });
+    return () => { cancelled = true; };
 };
