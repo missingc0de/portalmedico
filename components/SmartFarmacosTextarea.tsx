@@ -14,7 +14,7 @@ interface SmartFarmacosTextareaProps {
 }
 
 const getDrugHighlightClass = (drugText: string): string => {
-  const textUpper = drugText.toUpperCase();
+  const textUpper = (drugText || '').toUpperCase();
   
   // Salud Mental -> Morado
   const mentalTerms = [
@@ -267,7 +267,7 @@ const SmartFarmacosTextarea: React.FC<SmartFarmacosTextareaProps> = ({
           aria-hidden="true"
           className="absolute inset-0 px-4 py-2.5 bg-white pointer-events-none overflow-hidden font-sans text-sm leading-normal whitespace-pre-wrap break-words rounded-lg select-none z-0 border border-slate-300 shadow-sm"
         >
-          {value.split('\n').map((line, lIdx) => {
+          {(value || '').split('\n').map((line, lIdx) => {
             if (!line.trim().startsWith('-')) {
               return <div key={lIdx} className="text-transparent min-h-[1.25rem]">{line || ' '}</div>;
             }

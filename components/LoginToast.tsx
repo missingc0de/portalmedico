@@ -164,7 +164,7 @@ export const LoginToast: React.FC<LoginToastProps> = ({ userName, avatarUrl, onC
           }}
         >
           <div style={{ fontSize: 13, fontWeight: 800, whiteSpace: 'normal', wordBreak: 'break-word' }}>
-            <span style={{ fontWeight: 900 }}>{userName.toUpperCase()}</span>
+            <span style={{ fontWeight: 900 }}>{(userName || '').toUpperCase()}</span>
             <span style={{ fontWeight: 700 }}> acaba de</span>
           </div>
           <div style={{ fontSize: 13, fontWeight: 900 }}>

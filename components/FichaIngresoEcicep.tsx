@@ -3679,7 +3679,7 @@ const CrearImportarPatientModal: React.FC<{
 
     const saved = patientStore.savePatient({
       rut: newFields.rut.trim(),
-      nombre: newFields.nombre.toUpperCase().trim(),
+      nombre: (newFields.nombre || '').toUpperCase().trim(),
       edad: newFields.edad,
       sexo: newFields.sexo,
       telefono: newFields.telefono,
@@ -3762,7 +3762,7 @@ const CrearImportarPatientModal: React.FC<{
                       filtered.map(patient => (
                         <div key={patient.id} className="p-3 bg-white hover:bg-sky-50/50 flex items-center justify-between transition-colors">
                           <div className="flex flex-col">
-                            <span className="font-bold text-slate-900 text-xs">{patient.nombre.toUpperCase()}</span>
+                            <span className="font-bold text-slate-900 text-xs">{(patient.nombre || '').toUpperCase()}</span>
                             <span className="text-[11px] text-slate-500 font-medium">RUT: {patient.rut} | Edad: {patient.edad || 'S/I'} años</span>
                             {(patient.fichasClinicas?.length ?? 0) > 0 && (
                               <span className="text-[10px] text-sky-600 font-semibold mt-0.5">{patient.fichasClinicas!.length} ficha{patient.fichasClinicas!.length !== 1 ? 's' : ''} guardada{patient.fichasClinicas!.length !== 1 ? 's' : ''}</span>
@@ -4038,7 +4038,7 @@ const GuardarFichaModal: React.FC<{
                 >
                   <div className="flex flex-col">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{patient.nombre.toUpperCase()}</span>
+                      <span className="font-bold text-slate-900">{(patient.nombre || '').toUpperCase()}</span>
                       {isDefaultTop && (
                         <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded-full">
                           Importado en Ficha

@@ -731,7 +731,7 @@ const FichaPreingresoEcicep: React.FC<FichaPreingresoEcicepProps> = ({ onBackToM
     setFormData(prev => ({
       ...prev,
       duplaProfesionalOtroNombre: user.fullName,
-      duplaProfesionalOtro: user.profession === 'medicina' ? 'Médico' : (user.profession.charAt(0).toUpperCase() + user.profession.slice(1))
+      duplaProfesionalOtro: user.profession === 'medicina' ? 'Médico' : ((user.profession || '').charAt(0).toUpperCase() + (user.profession || '').slice(1))
     }));
   };
 

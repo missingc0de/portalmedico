@@ -7,7 +7,7 @@ import {
   subscribeUserNotesSync,
 } from '../services/notesSyncService';
 import { collection, query, orderBy, limit, onSnapshot, getDocs, addDoc, setDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
-import { LinkedInDefaultAvatar } from './ChatLocal';
+import { LinkedInDefaultAvatar, resolveChatUserFullName } from './ChatLocal';
 import OnCallCalendar from './OnCallCalendar';
 import AutomaticTranscriber from './AutomaticTranscriber';
 import {
@@ -391,7 +391,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         if (now - lastSeenMs < 120 * 60 * 1000) {
           list.push({
             id: d.id,
-            fullName: data.fullName || d.id,
+            fullName: resolveChatUserFullName(d.id, data.fullName),
             profession: data.profession || '',
             box: data.box || '',
             sector: data.sector || '',
@@ -422,7 +422,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
         list.push({
           id: d.id,
-          fullName: data.fullName || d.id,
+          fullName: resolveChatUserFullName(d.id, data.fullName),
           profession: data.profession || '',
           box: data.box || '',
           sector: data.sector || '',
@@ -1383,7 +1383,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                             className="w-full h-full object-cover"
                                           />
                                         ) : (
-                                          u.fullName.substring(0, 2).toUpperCase()
+                                          (u.fullName || 'U').substring(0, 2).toUpperCase()
                                         )}
                                       </div>
                                       <span className="font-semibold truncate">{u.fullName}</span>

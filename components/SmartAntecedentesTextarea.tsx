@@ -16,13 +16,13 @@ interface SmartAntecedentesTextareaProps {
 }
 
 const getConditionHighlightClass = (text: string): string => {
-  const textUpper = text.toUpperCase();
-  
+  const textUpper = (text || '').toUpperCase();
+
   // Términos de Salud Mental -> Morado (un poquitito menos intenso)
   const mentalTerms = [
-    'DEPRESIÓN', 'DEPRESION', 'ANSIEDAD', 'TRASTORNO', 'ESQUIZOFRENIA', 'BIPOLAR', 
-    'DEMENCIA', 'ALZHEIMER', 'EPILEPSIA', 'PARKINSON', 'PSICOSIS', 'CONSUMO', 
-    'ALCOHOLISMO', 'ADICCIÓN', 'ADICCION', 'SUICIDIO', 'INSOMNIO', 'STRESS', 
+    'DEPRESIÓN', 'DEPRESION', 'ANSIEDAD', 'TRASTORNO', 'ESQUIZOFRENIA', 'BIPOLAR',
+    'DEMENCIA', 'ALZHEIMER', 'EPILEPSIA', 'PARKINSON', 'PSICOSIS', 'CONSUMO',
+    'ALCOHOLISMO', 'ADICCIÓN', 'ADICCION', 'SUICIDIO', 'INSOMNIO', 'STRESS',
     'ESTRÉS', 'ESTRES', 'AOD', 'SALUD MENTAL'
   ];
   if (mentalTerms.some(term => textUpper.includes(term))) {
@@ -31,9 +31,9 @@ const getConditionHighlightClass = (text: string): string => {
 
   // Términos de Riesgo Cardiovascular -> Naranjo
   const cvTerms = [
-    'HIPERTENSIÓN', 'HIPERTENSION', 'DIABETES', 'DISLIPIDEMIA', 'CARDIO', 'INFARTO', 
-    'CARDIOPATÍA', 'CARDIOPATIA', 'ANGINA', 'ACV', 'CEREBROVASCULAR', 'CARDÍACA', 'CARDIACA', 
-    'ARRITMIA', 'FIBRILACIÓN', 'FIBRILACION', 'METABÓLICO', 'METABOLICO', 'OBESIDAD', 
+    'HIPERTENSIÓN', 'HIPERTENSION', 'DIABETES', 'DISLIPIDEMIA', 'CARDIO', 'INFARTO',
+    'CARDIOPATÍA', 'CARDIOPATIA', 'ANGINA', 'ACV', 'CEREBROVASCULAR', 'CARDÍACA', 'CARDIACA',
+    'ARRITMIA', 'FIBRILACIÓN', 'FIBRILACION', 'METABÓLICO', 'METABOLICO', 'OBESIDAD',
     'PSCV', 'HIPERCOLESTEROL', 'HIPERTRIGLICERID'
   ];
   if (cvTerms.some(term => textUpper.includes(term))) {
@@ -42,7 +42,7 @@ const getConditionHighlightClass = (text: string): string => {
 
   // Términos Respiratorios -> Azulado (incluye RINITIS)
   const respTerms = [
-    'ASMA', 'EPOC', 'ERA', 'BRONQUI', 'ENFISEMA', 'NEUMO', 'FIBROSIS PULMONAR', 
+    'ASMA', 'EPOC', 'ERA', 'BRONQUI', 'ENFISEMA', 'NEUMO', 'FIBROSIS PULMONAR',
     'IRA', 'TUBERCULOSIS', 'TBC', 'SILICOSIS', 'SAHOS', 'APNEA', 'RINITIS'
   ];
   if (respTerms.some(term => textUpper.includes(term))) {
@@ -68,7 +68,7 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  
+
   const containerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -95,7 +95,7 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
     if (!query) return [];
     const normalizedQuery = query.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const dataToSearch = customData || antecedentesCronicosData;
-    return dataToSearch.filter(d => 
+    return dataToSearch.filter(d =>
       d.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(normalizedQuery)
     ).slice(0, 8);
   }, [query, customData]);
@@ -125,15 +125,15 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
     const cursorPosition = textareaRef.current?.selectionStart || 0;
     const textBeforeCursor = value.slice(0, cursorPosition);
     const lastAtSignIndex = textBeforeCursor.lastIndexOf('@');
-    
+
     const prefix = value.slice(0, lastAtSignIndex);
     const suffix = value.slice(cursorPosition);
-    
+
     const isFirstEntry = prefix.trim().length === 0;
     let formattedCondition = condition;
 
     if (bulletListMode) {
-      const cleanCond = condition.trim().replace(/\.$/, '').toUpperCase() + ".";
+      const cleanCond = (condition || '').trim().replace(/\.$/, '').toUpperCase() + ".";
       const newLinePrefix = isFirstEntry ? "" : (prefix.endsWith('\n') ? "" : "\n");
       formattedCondition = newLinePrefix + "- " + cleanCond + "\n";
     } else {
@@ -143,7 +143,7 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
     }
 
     const newValue = prefix + formattedCondition + suffix;
-    
+
     onChange(newValue);
     setShowSuggestions(false);
     setQuery('');
@@ -182,15 +182,15 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
       <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1.5">
         {label} <span className="text-[10px] text-sky-600 font-bold ml-1">(Escribe @ para buscar)</span>
       </label>
-      
+
       <div className="relative w-full">
         {/* Layer de Fondo: Marcadores de Colores por Categoria (Sin duplicado de texto) */}
-        <div 
+        <div
           ref={backdropRef}
           aria-hidden="true"
           className="absolute inset-0 px-4 py-2.5 bg-white pointer-events-none overflow-hidden font-sans text-sm leading-normal whitespace-pre-wrap break-words rounded-lg select-none z-0 border border-slate-300 shadow-sm"
         >
-          {value.split('\n').map((line, lIdx) => {
+          {(value || '').split('\n').map((line, lIdx) => {
             if (!line.trim().startsWith('-')) {
               return <div key={lIdx} className="text-transparent min-h-[1.25rem]">{line || ' '}</div>;
             }
@@ -242,9 +242,8 @@ const SmartAntecedentesTextarea: React.FC<SmartAntecedentesTextareaProps> = ({
               <li
                 key={`${condition}-${index}`}
                 onClick={() => selectCondition(condition)}
-                className={`px-4 py-2.5 cursor-pointer text-sm transition-colors border-b border-slate-50 last:border-b-0 ${
-                  index === activeIndex ? 'bg-sky-500 text-white' : 'text-slate-800 hover:bg-sky-50 font-sans'
-                }`}
+                className={`px-4 py-2.5 cursor-pointer text-sm transition-colors border-b border-slate-50 last:border-b-0 ${index === activeIndex ? 'bg-sky-500 text-white' : 'text-slate-800 hover:bg-sky-50 font-sans'
+                  }`}
               >
                 <div className="font-medium">{condition}</div>
               </li>

@@ -114,7 +114,8 @@ export const showUserConnectNotification = (
   if (typeof window !== 'undefined' && 'Notification' in window) {
     if (Notification.permission === 'granted') {
       try {
-        const notif = new Notification(`${fullName.toUpperCase()} acaba de iniciar sesión.`, {
+        const safeName = (fullName || 'Usuario').trim();
+  const notif = new Notification(`${safeName.toUpperCase()} acaba de iniciar sesión.`, {
           body: 'Portal Médico - Usuario conectado',
           icon: avatarUrl || '/portalmedico_icon.png',
           tag: `login-${Date.now()}`,

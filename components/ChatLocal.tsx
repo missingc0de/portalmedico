@@ -99,9 +99,47 @@ const PROFESSION_ALIAS_LIST = [
   'asistentesocial', 'administrativos'
 ];
 
+export const resolveChatUserFullName = (
+  username: string,
+  rawFullName?: string,
+  fallbackUsers?: Array<{ id?: string; username?: string; fullName?: string }>
+): string => {
+  const cleanUser = (username || '').trim().toLowerCase();
+  const cleanRaw = (rawFullName || '').trim();
+  if (cleanRaw && cleanRaw.toLowerCase() !== cleanUser) {
+    return cleanRaw;
+  }
+
+  if (fallbackUsers && cleanUser) {
+    const found = fallbackUsers.find(
+      (u) => ((u.id || u.username || '').trim().toLowerCase() === cleanUser) && u.fullName && u.fullName.trim() && u.fullName.trim().toLowerCase() !== cleanUser
+    );
+    if (found?.fullName) return found.fullName.trim();
+  }
+
+  if (cleanUser) {
+    // 1. Exact username match in userData
+    const exact = allUsersData.find((u) => u.username.toLowerCase() === cleanUser);
+    if (exact?.fullName) return exact.fullName;
+
+    // 2. First-initial + surname match (e.g. "rpizarro" -> "RODRIGO PIZARRO BLANCO")
+    const stripAcc = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const normUser = stripAcc(cleanUser);
+    const byInitialSurname = allUsersData.find((u) => {
+      const parts = stripAcc(u.fullName || '').split(/\s+/).filter(Boolean);
+      if (parts.length < 2) return false;
+      const firstInit = parts[0][0];
+      return parts.slice(1).some((p) => (firstInit + p) === normUser || p === normUser);
+    });
+    if (byInitialSurname?.fullName) return byInitialSurname.fullName;
+  }
+
+  return cleanRaw || username || 'Usuario';
+};
+
 export const getCesfamInitials = (cesfam?: string) => {
   if (!cesfam) return null;
-  const upper = cesfam.toUpperCase();
+  const upper = (cesfam || '').toUpperCase();
   if (upper.includes('SAN JUAN')) return 'SJ';
   if (upper.includes('TIERRAS BLANCAS')) return 'TB';
   if (upper.includes('LILA CORTÉS')) return 'LC';
@@ -575,13 +613,21 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
     currentOnlineNames.forEach(username => {
       if (!prevOnlineUsernamesRef.current.has(username)) {
         if (String(username).toLowerCase().trim() !== loggedInUser.username.toLowerCase().trim()) {
-          const userObj = onlineUsers.find(u => u.id === username) || historicalUsers.find(u => u.id === username) || allUsersData.find(u => u.username.toLowerCase() === username.toLowerCase());
+          const onlineObj = onlineUsers.find(u => u.id === username);
+          const histObj = historicalUsers.find(u => u.id === username);
+          const staticObj = allUsersData.find(u => u.username.toLowerCase() === username.toLowerCase());
+          const userObj = onlineObj || histObj || staticObj;
           if (userObj) {
-            const avatarUrl = (userObj as any).profilePictureUrl || (userObj as any).avatarUrl;
-            const notifType = showUserConnectNotification(userObj.fullName, avatarUrl);
+            const resolvedName = resolveChatUserFullName(
+              username,
+              (onlineObj as any)?.fullName || (histObj as any)?.fullName || (staticObj as any)?.fullName,
+              historicalUsers
+            );
+            const avatarUrl = (onlineObj as any)?.profilePictureUrl || (histObj as any)?.profilePictureUrl || (userObj as any).avatarUrl;
+            const notifType = showUserConnectNotification(resolvedName, avatarUrl);
             if (notifType === 'in-app') {
               const toastId = Date.now().toString() + Math.random();
-              setLoginToasts(prev => [...prev, { id: toastId, username, fullName: userObj.fullName, avatarUrl: avatarUrl }]);
+              setLoginToasts(prev => [...prev, { id: toastId, username, fullName: resolvedName, avatarUrl }]);
             }
           }
         }
@@ -731,7 +777,8 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
       if (cancelledHistory) return;
       const usersData: PresenceUser[] = [];
       snapshot.forEach((doc) => {
-        usersData.push({ id: doc.id, ...doc.data() } as PresenceUser);
+        const d = doc.data() as any;
+        usersData.push({ id: doc.id, ...d, fullName: resolveChatUserFullName(doc.id, d.fullName) } as PresenceUser);
       });
       setHistoricalUsers(usersData);
     }).catch(() => {});
@@ -764,7 +811,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
 
         // Considerar online si han pasado menos de 120 minutos o si es el usuario actual
         if (now - lastSeenMs < 120 * 60 * 1000 || doc.id === loggedInUser.username) {
-          usersData.push({ id: doc.id, ...data });
+          usersData.push({ id: doc.id, ...data, fullName: resolveChatUserFullName(doc.id, data.fullName) });
         }
       });
       setOnlineUsers(usersData);
@@ -2343,7 +2390,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                                   </span>
                                   {!isMe && msg.senderSector && msg.senderBox && (
                                     <span className="text-[9px] text-slate-400 font-semibold truncate shrink-0 max-w-[120px]">
-                                      · SECTOR {msg.senderSector.toUpperCase()} (BOX {msg.senderBox})
+                                      · SECTOR {(msg.senderSector || '').toUpperCase()} (BOX {msg.senderBox})
                                     </span>
                                   )}
                                 </div>
@@ -2528,7 +2575,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                   <img src={viewingProfileOf.profilePictureUrl} className="w-full h-full rounded-full object-cover" />
                 ) : (
                   <div className="w-full h-full rounded-full bg-gradient-to-br from-sky-200 to-sky-400 flex items-center justify-center text-white text-3xl font-extrabold">
-                    {viewingProfileOf.fullName.substring(0, 2).toUpperCase()}
+                    {(viewingProfileOf.fullName || 'U').substring(0, 2).toUpperCase()}
                   </div>
                 )}
               </div>
@@ -2543,7 +2590,7 @@ Descargas / ${DEFAULT_RECIBIDOS_FOLDER_NAME}
                 </div>
                 <div className="flex justify-center space-x-2 mt-4 text-xs font-semibold text-slate-600">
                   <span className="px-2 py-1 bg-slate-200 rounded">BOX {viewingProfileOf.box}</span>
-                  <span className="px-2 py-1 bg-slate-200 rounded">SECTOR {viewingProfileOf.sector.toUpperCase()}</span>
+                  <span className="px-2 py-1 bg-slate-200 rounded">SECTOR {(viewingProfileOf.sector || '').toUpperCase()}</span>
                 </div>
                 {onViewSocialProfile && (
                   <button

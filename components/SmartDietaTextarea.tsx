@@ -114,7 +114,7 @@ const SmartDietaTextarea: React.FC<SmartDietaTextareaProps> = ({
           aria-hidden="true"
           className="absolute inset-0 px-3.5 py-2 pointer-events-none overflow-hidden font-sans text-sm leading-normal whitespace-pre-wrap break-words select-none z-0 bg-transparent text-transparent"
         >
-          {value.split('\n').map((line, idx) => highlightDietaLine(line, idx))}
+          {(value || '').split('\n').map((line, idx) => highlightDietaLine(line, idx))}
         </div>
 
         {/* Textarea */}

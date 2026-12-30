@@ -59,12 +59,14 @@ export const SmartDuplaProfesional: React.FC<SmartDuplaProfesionalProps> = ({
 
   // Lista de profesionales disponibles
   const professionalList = useMemo(() => {
-    return users.map(u => ({
-      user: u,
-      fullNameUpper: u.fullName.toUpperCase(),
-      professionTitle: getProfessionLabel(u),
-      displayText: `${u.fullName.toUpperCase()} (${getProfessionLabel(u)})`
-    }));
+    return users
+      .filter(u => u && typeof u.fullName === 'string' && u.fullName.trim().length > 0)
+      .map(u => ({
+        user: u,
+        fullNameUpper: (u.fullName || '').toUpperCase(),
+        professionTitle: getProfessionLabel(u),
+        displayText: `${(u.fullName || '').toUpperCase()} (${getProfessionLabel(u)})`
+      }));
   }, []);
 
   const filteredSuggestions = useMemo(() => {

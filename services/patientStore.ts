@@ -167,7 +167,19 @@ export const patientStore = {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return parsed.filter(p => p && p.id && !p.id.startsWith('PAT-00'));
+          return parsed
+            .filter(p => p && p.id && !String(p.id).startsWith('PAT-00'))
+            .map(p => ({
+              ...p,
+              id: String(p.id),
+              nombre: typeof p.nombre === 'string' && p.nombre.trim() ? p.nombre.toUpperCase().trim() : 'PACIENTE SIN NOMBRE',
+              rut: typeof p.rut === 'string' ? p.rut.trim() : '',
+              fechaCreacion: p.fechaCreacion || p.fechaUltimaAtencion || 'Sin fecha',
+              tipoFicha: p.tipoFicha || p.ultimaPrestacion || 'Ficha Clínica',
+              anamnesis: typeof p.anamnesis === 'string' ? p.anamnesis : '',
+              exploracion: typeof p.exploracion === 'string' ? p.exploracion : '',
+              actuacion: typeof p.actuacion === 'string' ? p.actuacion : '',
+            }));
         }
       }
     } catch (e) {
