@@ -124,6 +124,16 @@ class OtoscopeStreamer:
             "agendaDate": "",
             "seq": 0
         }
+        self.avis_active_patient = {
+            "nombre": "",
+            "rut": "",
+            "edad": "",
+            "edadNum": None,
+            "sexo": "",
+            "prevision": "",
+            "updatedAt": 0,
+            "seq": 0
+        }
         self.avis_commands = []
         self.portal_lab_status = {
             "active": False,
@@ -136,6 +146,23 @@ class OtoscopeStreamer:
     def get_avis_agenda(self):
         with self.avis_lock:
             return dict(self.avis_agenda)
+
+    def get_avis_active_patient(self):
+        with self.avis_lock:
+            return dict(self.avis_active_patient)
+
+    def update_avis_active_patient(self, payload):
+        with self.avis_lock:
+            self.avis_active_patient["nombre"] = str(payload.get("nombre", "") or "").strip()
+            self.avis_active_patient["rut"] = str(payload.get("rut", "") or "").strip()
+            self.avis_active_patient["edad"] = str(payload.get("edad", "") or "").strip()
+            edad_num = payload.get("edadNum", None)
+            self.avis_active_patient["edadNum"] = int(edad_num) if isinstance(edad_num, (int, float)) else None
+            self.avis_active_patient["sexo"] = str(payload.get("sexo", "") or "").strip()
+            self.avis_active_patient["prevision"] = str(payload.get("prevision", "") or "").strip()
+            self.avis_active_patient["updatedAt"] = int(payload.get("updatedAt") or (time.time() * 1000))
+            self.avis_active_patient["seq"] += 1
+            return dict(self.avis_active_patient)
 
     def update_avis_agenda(self, payload):
         with self.avis_lock:
@@ -467,6 +494,15 @@ class OtoscopeStreamer:
                     self.end_headers()
                     self.wfile.write(state)
                     return
+                elif self.path.startswith('/api/avis-active-patient'):
+                    state = json.dumps(service_ref.get_avis_active_patient()).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                    self.send_header('Content-Length', str(len(state)))
+                    self.end_headers()
+                    self.wfile.write(state)
+                    return
                 elif self.path.startswith('/api/avis-command'):
                     cmds = json.dumps({"commands": service_ref.pop_avis_commands()}).encode('utf-8')
                     self.send_response(200)
@@ -526,6 +562,26 @@ class OtoscopeStreamer:
                         body = json.loads(post_body.decode('utf-8'))
                         updated = service_ref.update_avis_agenda(body)
                         res = json.dumps({"success": True, "seq": updated["seq"], "count": len(updated["patients"]), "updatedAt": updated["updatedAt"]}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(res)))
+                        self.end_headers()
+                        self.wfile.write(res)
+                    except Exception as e:
+                        err = json.dumps({"success": False, "error": str(e)}).encode('utf-8')
+                        self.send_response(400)
+                        self.send_header('Content-Type', 'application/json; charset=utf-8')
+                        self.send_header('Content-Length', str(len(err)))
+                        self.end_headers()
+                        self.wfile.write(err)
+                    return
+                if self.path.startswith('/api/avis-active-patient'):
+                    try:
+                        content_len = int(self.headers.get('Content-Length', 0))
+                        post_body = self.rfile.read(content_len) if content_len > 0 else b'{}'
+                        body = json.loads(post_body.decode('utf-8'))
+                        updated = service_ref.update_avis_active_patient(body)
+                        res = json.dumps({"success": True, "seq": updated["seq"], "updatedAt": updated["updatedAt"]}).encode('utf-8')
                         self.send_response(200)
                         self.send_header('Content-Type', 'application/json; charset=utf-8')
                         self.send_header('Content-Length', str(len(res)))

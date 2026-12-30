@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User } from '../types';
 import FichaFirmarGes from './FichaFirmarGes';
+import { AvisActivePatient, fetchActiveAvisPatient } from '../services/avisSyncService';
 
 const DEFAULT_WIDTH = 680;
 const DEFAULT_HEIGHT = 520;
@@ -21,6 +22,21 @@ export const FichaFirmarGesWindow: React.FC<FichaFirmarGesWindowProps> = ({
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [xOffset, setXOffset] = useState(0);
+  const [avisImportStatus, setAvisImportStatus] = useState<'idle' | 'loading' | 'ok' | 'empty'>('idle');
+  const [importedAvisPatient, setImportedAvisPatient] = useState<(AvisActivePatient & { _importId: number }) | null>(null);
+
+  const handleImportFromAvis = useCallback(async () => {
+    setAvisImportStatus('loading');
+    const patient = await fetchActiveAvisPatient();
+    if (patient && (patient.nombre || patient.rut || patient.edad)) {
+      setImportedAvisPatient({ ...patient, _importId: Date.now() });
+      setAvisImportStatus('ok');
+      window.setTimeout(() => setAvisImportStatus('idle'), 2200);
+    } else {
+      setAvisImportStatus('empty');
+      window.setTimeout(() => setAvisImportStatus('idle'), 2500);
+    }
+  }, []);
 
   const isDraggingRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -112,22 +128,58 @@ export const FichaFirmarGesWindow: React.FC<FichaFirmarGesWindowProps> = ({
           </span>
         </div>
 
-        {/* Botón cerrar */}
-        <button
-          onClick={onClose}
-          className="p-1 rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors shrink-0 cursor-pointer"
-          title="Cerrar"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+        {/* Acciones derecha: Importar desde AVIS + Cerrar */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleImportFromAvis}
+            disabled={avisImportStatus === 'loading'}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer border ${
+              avisImportStatus === 'ok'
+                ? 'bg-emerald-500/90 border-emerald-300/60 text-white'
+                : avisImportStatus === 'empty'
+                  ? 'bg-amber-500/90 border-amber-300/60 text-white'
+                  : 'bg-white/15 hover:bg-white/25 border-white/25 text-white'
+            }`}
+            title="Importar Nombre, RUT y Edad desde la ficha activa en AVIS"
+          >
+            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span className="whitespace-nowrap">
+              {avisImportStatus === 'loading'
+                ? 'Importando...'
+                : avisImportStatus === 'ok'
+                  ? 'Importado ✓'
+                  : avisImportStatus === 'empty'
+                    ? 'Sin ficha AVIS'
+                    : 'Importar AVIS'}
+            </span>
+          </button>
+
+          {/* Botón cerrar */}
+          <button
+            onClick={onClose}
+            className="p-1 rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors shrink-0 cursor-pointer"
+            title="Cerrar"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Contenido Formulario */}
       <div className="flex-1 bg-slate-50 overflow-y-auto custom-scrollbar p-3">
         {loggedInUser && (
-          <FichaFirmarGes loggedInUser={loggedInUser} onClose={onClose} />
+          <FichaFirmarGes
+            loggedInUser={loggedInUser}
+            onClose={onClose}
+            importedAvisPatient={importedAvisPatient}
+          />
         )}
       </div>
 

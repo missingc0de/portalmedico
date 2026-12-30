@@ -168,7 +168,95 @@
     return pageTitle;
   }
 
+  function extractActiveAvisPatient() {
+    let targetDoc = null;
+    if (document.getElementById('barra') || document.getElementById('EdadPaciente')) {
+      targetDoc = document;
+    } else {
+      try {
+        if (window.top && window.top.document && (window.top.document.getElementById('barra') || window.top.document.getElementById('EdadPaciente'))) {
+          targetDoc = window.top.document;
+        }
+      } catch (_) {}
+    }
+
+    const title = getTopTitle();
+    const isHcTitle = /historia\s+cl[ií]nica/i.test(title);
+    if (!targetDoc && !isHcTitle) return null;
+
+    const barraEl = targetDoc ? targetDoc.getElementById('barra') : null;
+    const barraText = barraEl ? String(barraEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    const edadInput = targetDoc ? targetDoc.getElementById('EdadPaciente') : null;
+
+    let nombre = '';
+    if (barraText && barraText.includes('|')) {
+      nombre = barraText.split('|')[0].trim();
+    } else if (isHcTitle) {
+      const mTitle = title.match(/\]\s*([^-]+?)\s*-\s*\(/);
+      if (mTitle) nombre = mTitle[1].trim();
+    }
+
+    let rawRut = '';
+    if (barraText) {
+      const mRun = barraText.match(/R\.?\s*U\.?\s*[NT]\.?\s*:\s*([0-9.\-kK]+)/i);
+      if (mRun) rawRut = mRun[1].trim();
+    }
+    if (!rawRut && isHcTitle) {
+      const mTitleRut = title.match(/\(([0-9.\-kK]+)\)\s*$/);
+      if (mTitleRut) rawRut = mTitleRut[1].trim();
+    }
+    const rut = rawRut ? formatChileanRut(rawRut) : '';
+
+    let edadNum = null;
+    if (edadInput && edadInput.value !== '' && !Number.isNaN(Number(edadInput.value))) {
+      edadNum = parseInt(edadInput.value, 10);
+    }
+    if (edadNum === null && barraText) {
+      const mAge = barraText.match(/(\d+)\s*a[ñn]os/i);
+      if (mAge) {
+        edadNum = parseInt(mAge[1], 10);
+      }
+    }
+    const edad = edadNum !== null ? String(edadNum) : '';
+
+    let sexo = '';
+    if (barraText) {
+      const mSex = barraText.match(/Sexo\s*:\s*([A-Za-zÁÉÍÓÚáéíóúñÑ]+)/i);
+      if (mSex) {
+        const s = mSex[1].trim().toLowerCase();
+        if (/^(mujer|femenin|fem|f$)/.test(s)) sexo = 'Femenino';
+        else if (/^(hombre|masculin|masc|var[oó]n|m$)/.test(s)) sexo = 'Masculino';
+      }
+    }
+
+    let prevision = '';
+    if (/\bISAPRE\b/i.test(barraText)) prevision = 'ISAPRE';
+    else if (/\bFONASA\b/i.test(barraText)) prevision = 'FONASA';
+
+    if (!nombre) return null;
+    return {
+      nombre,
+      rut,
+      edad,
+      edadNum,
+      sexo,
+      prevision,
+      title,
+      updatedAt: Date.now(),
+    };
+  }
+
+  function reportActiveAvisPatient() {
+    const patient = extractActiveAvisPatient();
+    if (!patient) return;
+    browser.runtime.sendMessage({
+      type: 'AVIS_ACTIVE_PATIENT',
+      patient,
+    }).catch(() => {});
+  }
+
   function announceIfAvisFrame() {
+    reportActiveAvisPatient();
     const meap = getMeapFieldsInDoc(document);
     if (meap) {
       if (meap.anamnesis) {
@@ -176,6 +264,9 @@
       }
       if (meap.exploracion) {
         initAvisSmartExploracion(meap.exploracion);
+      }
+      if (meap.actuacion) {
+        initAvisSmartActuacion(meap.actuacion);
       }
       if (!notifiedMeap) {
         notifiedMeap = true;
@@ -199,6 +290,13 @@
   }
 
   announceIfAvisFrame();
+  if (window === window.top) {
+    setTimeout(reportActiveAvisPatient, 600);
+    window.addEventListener('focus', reportActiveAvisPatient);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reportActiveAvisPatient();
+    });
+  }
 
   // --- 3A. AVIS Portada (portada_hc.cfm: #FormConsulta + #txtFecha + actualizarCitas()) ---
   const isPortadaFrame = Boolean(
@@ -753,6 +851,7 @@
     let matches = [];
     let activeIndex = 0;
     let selectedDrug = null;
+    let dismissedTriggerIndex = -1;
 
     // Floating container positioned directly ABOVE #cmbAnamnesis, proportional to its width
     const panel = doc.createElement('div');
@@ -1071,9 +1170,16 @@
       const idx = Math.max(lastAt, lastHash);
 
       if (idx === -1) {
+        dismissedTriggerIndex = -1;
         if (panel.style.display !== 'none') closePanel(false);
         return;
       }
+
+      if (idx === dismissedTriggerIndex) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+      dismissedTriggerIndex = -1;
 
       const trigChar = before.charAt(idx);
       const query = before.slice(idx + 1);
@@ -1140,9 +1246,22 @@
         } else if (mode === '#') {
           renderFrequencyBox(chosen);
         }
-      } else if (ev.key === 'Escape') {
+      } else if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
         ev.preventDefault();
         ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
+        closePanel(true);
+      }
+    }, true);
+
+    win.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
         closePanel(true);
       }
     }, true);
@@ -1172,6 +1291,7 @@
     let cursorAtTrigger = -1;
     let matches = [];
     let activeIndex = 0;
+    let dismissedTriggerIndex = -1;
 
     const panel = doc.createElement('div');
     panel.id = 'pm-avis-smart-exp-panel';
@@ -1315,9 +1435,16 @@
       const idx = before.lastIndexOf('@');
 
       if (idx === -1) {
+        dismissedTriggerIndex = -1;
         if (panel.style.display !== 'none') closePanel(false);
         return;
       }
+
+      if (idx === dismissedTriggerIndex) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+      dismissedTriggerIndex = -1;
 
       const query = before.slice(idx + 1);
       if (query.includes('\n') || query.includes(' ') || query.length > 30) {
@@ -1366,9 +1493,22 @@
         ev.preventDefault();
         ev.stopPropagation();
         selectTemplate(matches[activeIndex]);
-      } else if (ev.key === 'Escape') {
+      } else if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
         ev.preventDefault();
         ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
+        closePanel(true);
+      }
+    }, true);
+
+    win.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
         closePanel(true);
       }
     }, true);
@@ -1384,9 +1524,517 @@
     win.addEventListener('scroll', positionPanel, true);
   }
 
-  // Listen for live sync updates from background.js (works even when Firefox is minimized!)
+  // --- 6. Smart @ (Indicaciones, Derivaciones e Imágenes con buscador) en Actuación de AVIS ---
+  function initAvisSmartActuacion(textarea) {
+    if (!textarea || textarea.__pmSmartActBound) return;
+    const smartData = window.__PORTAL_MEDICO_SMART_DATA__;
+    if (!smartData || !Array.isArray(smartData.actuaciones) || smartData.actuaciones.length === 0) return;
+    textarea.__pmSmartActBound = true;
+
+    const doc = textarea.ownerDocument || document;
+    const win = doc.defaultView || window;
+
+    let triggerIndex = -1;
+    let cursorAtTrigger = -1;
+    let matches = [];
+    let activeIndex = 0;
+    let subMode = false; // true when imaging search or %parte% input is open
+    let dismissedTriggerIndex = -1;
+
+    const panel = doc.createElement('div');
+    panel.id = 'pm-avis-smart-act-panel';
+    panel.style.cssText = [
+      'position:fixed',
+      'z-index:2147483647',
+      'display:none',
+      'box-sizing:border-box',
+      'font-family:Verdana,Arial,Helvetica,sans-serif',
+      'font-size:11px',
+      'background:#ffffff',
+      'border:1px solid #0284c7',
+      'border-radius:6px',
+      'box-shadow:0 6px 20px rgba(15,23,42,0.22)',
+      'overflow:hidden',
+      'color:#0f172a',
+    ].join(';');
+    doc.body.appendChild(panel);
+
+    function positionPanel() {
+      if (panel.style.display === 'none') return;
+      const rect = textarea.getBoundingClientRect();
+      const vw = win.innerWidth || doc.documentElement.clientWidth || 800;
+      const vh = win.innerHeight || doc.documentElement.clientHeight || 600;
+      const targetWidth = Math.max(270, Math.min(Math.round(rect.width), vw - 12));
+      let left = Math.round(rect.left);
+      if (left + targetWidth > vw - 6) left = Math.max(6, vw - targetWidth - 6);
+      if (left < 6) left = 6;
+
+      panel.style.width = targetWidth + 'px';
+      panel.style.left = left + 'px';
+
+      const spaceAbove = rect.top - 6;
+      if (spaceAbove >= 95) {
+        panel.style.top = 'auto';
+        panel.style.bottom = Math.round(vh - rect.top + 4) + 'px';
+        panel.style.maxHeight = Math.min(260, Math.max(95, Math.floor(spaceAbove))) + 'px';
+      } else {
+        panel.style.bottom = 'auto';
+        panel.style.top = Math.round(rect.bottom + 4) + 'px';
+        panel.style.maxHeight = Math.min(260, Math.max(95, Math.floor(vh - rect.bottom - 10))) + 'px';
+      }
+    }
+
+    function closePanel(refocus) {
+      triggerIndex = -1;
+      cursorAtTrigger = -1;
+      matches = [];
+      activeIndex = 0;
+      subMode = false;
+      panel.style.display = 'none';
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+      if (refocus) {
+        try { textarea.focus(); } catch (_) {}
+      }
+    }
+
+    function insertActuacionLine(cleanText) {
+      const val = textarea.value || '';
+      const startIdx = triggerIndex >= 0 ? triggerIndex : (textarea.selectionStart || 0);
+      const endIdx = cursorAtTrigger >= startIdx ? cursorAtTrigger : (textarea.selectionStart || startIdx);
+
+      const prefix = val.slice(0, startIdx);
+      const suffix = val.slice(endIdx);
+      const needLeadingNewline = prefix.length > 0 && !prefix.endsWith('\n');
+      const finalBody = String(cleanText || '').trim();
+      const insertion = (needLeadingNewline ? '\n' : '') + '- ' + finalBody + '\n';
+      const nextVal = prefix + insertion + suffix;
+      const nextCursor = prefix.length + insertion.length;
+
+      setNativeFieldValue(textarea, nextVal, true);
+
+      try {
+        textarea.focus();
+        textarea.setSelectionRange(nextCursor, nextCursor);
+        textarea.scrollTop = textarea.scrollHeight;
+      } catch (_) {}
+
+      closePanel(true);
+    }
+
+    function formatImagingSentence(studyName, prefixWord) {
+      const trimmed = String(studyName || '').trim().replace(/\.$/, '');
+      if (!trimmed) return '';
+      const keepUpper = /^TAC\b|^RNM\b|^RM\b|^AngioTAC\b/i.test(trimmed);
+      const body = keepUpper ? trimmed : trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+      return (prefixWord || 'Solicito') + ' ' + body + '.';
+    }
+
+    function renderParteInput(modality, templateStr) {
+      subMode = true;
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      const header = doc.createElement('div');
+      header.style.cssText = 'background:linear-gradient(90deg,#0284c7,#0369a1);color:#fff;padding:5px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:bold;font-size:10.5px;';
+
+      const titleSpan = doc.createElement('span');
+      titleSpan.textContent = modality.modalTitle || modality.key.toUpperCase();
+      header.appendChild(titleSpan);
+
+      const hintSpan = doc.createElement('span');
+      hintSpan.style.cssText = 'font-size:9.5px;opacity:0.85;font-weight:normal;';
+      hintSpan.textContent = 'Enter: agregar · Esc: cancelar';
+      header.appendChild(hintSpan);
+      panel.appendChild(header);
+
+      const body = doc.createElement('div');
+      body.style.cssText = 'padding:7px 8px;background:#f0f9ff;display:flex;flex-direction:column;gap:6px;';
+
+      const parts = templateStr.split('%parte%');
+      const previewRow = doc.createElement('div');
+      previewRow.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px;color:#0c4a6e;font-weight:bold;';
+
+      if (parts[0]) {
+        const beforeSpan = doc.createElement('span');
+        beforeSpan.textContent = parts[0].trim();
+        previewRow.appendChild(beforeSpan);
+      }
+
+      const partInput = doc.createElement('input');
+      partInput.type = 'text';
+      partInput.placeholder = 'ej: pared abdominal';
+      partInput.style.cssText = 'flex:1;min-width:130px;padding:3px 6px;font-size:11px;font-weight:normal;border:1px solid #38bdf8;border-radius:4px;background:#fff;color:#0f172a;outline:none;';
+      previewRow.appendChild(partInput);
+
+      if (parts[1] && parts[1].trim()) {
+        const afterSpan = doc.createElement('span');
+        afterSpan.textContent = parts[1].trim();
+        previewRow.appendChild(afterSpan);
+      }
+      body.appendChild(previewRow);
+
+      const btnRow = doc.createElement('div');
+      btnRow.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;gap:5px;';
+
+      const confirmParte = () => {
+        const typed = partInput.value.trim();
+        if (!typed) {
+          partInput.focus();
+          return;
+        }
+        const combined = templateStr.replace('%parte%', typed);
+        insertActuacionLine(formatImagingSentence(combined, modality.prefix));
+      };
+
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancelar';
+      cancelBtn.style.cssText = 'padding:3px 8px;font-size:10.5px;font-weight:bold;color:#475569;background:#fff;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;';
+      cancelBtn.addEventListener('click', () => closePanel(true));
+
+      const addBtn = doc.createElement('button');
+      addBtn.type = 'button';
+      addBtn.textContent = 'Agregar';
+      addBtn.style.cssText = 'padding:3px 10px;font-size:10.5px;font-weight:bold;color:#fff;background:#0284c7;border:1px solid #0369a1;border-radius:4px;cursor:pointer;';
+      addBtn.addEventListener('click', confirmParte);
+
+      btnRow.appendChild(cancelBtn);
+      btnRow.appendChild(addBtn);
+      body.appendChild(btnRow);
+      panel.appendChild(body);
+
+      panel.style.display = 'block';
+      positionPanel();
+
+      partInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          confirmParte();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closePanel(true);
+        }
+      });
+
+      setTimeout(() => {
+        try { partInput.focus(); } catch (_) {}
+      }, 10);
+    }
+
+    function renderImagingSearch(modality) {
+      subMode = true;
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      let subIdx = 0;
+      let filteredItems = modality.items.slice();
+
+      const header = doc.createElement('div');
+      header.style.cssText = 'background:linear-gradient(90deg,#0284c7,#0369a1);color:#fff;padding:5px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:bold;font-size:10.5px;';
+
+      const titleSpan = doc.createElement('span');
+      titleSpan.textContent = '@' + modality.key + ' · ' + (modality.modalTitle || modality.label);
+      header.appendChild(titleSpan);
+
+      const hintSpan = doc.createElement('span');
+      hintSpan.style.cssText = 'font-size:9.5px;opacity:0.85;font-weight:normal;';
+      hintSpan.textContent = '↑↓ · Enter · Esc';
+      header.appendChild(hintSpan);
+      panel.appendChild(header);
+
+      const searchWrap = doc.createElement('div');
+      searchWrap.style.cssText = 'padding:5px 8px;background:#f0f9ff;border-bottom:1px solid #bae6fd;';
+
+      const searchInput = doc.createElement('input');
+      searchInput.type = 'text';
+      searchInput.placeholder = 'Buscar estudio o escribir otro...';
+      searchInput.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 7px;font-size:11px;border:1px solid #38bdf8;border-radius:4px;background:#fff;color:#0f172a;outline:none;';
+      searchWrap.appendChild(searchInput);
+      panel.appendChild(searchWrap);
+
+      const listEl = doc.createElement('div');
+      listEl.style.cssText = 'max-height:170px;overflow-y:auto;background:#fff;';
+      panel.appendChild(listEl);
+
+      function chooseStudy(studyStr) {
+        if (studyStr.includes('%parte%')) {
+          renderParteInput(modality, studyStr);
+        } else {
+          insertActuacionLine(formatImagingSentence(studyStr, modality.prefix));
+        }
+      }
+
+      function renderStudyList() {
+        while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+        if (filteredItems.length === 0) {
+          const customQ = searchInput.value.trim();
+          const row = doc.createElement('div');
+          row.style.cssText = 'padding:5px 8px;cursor:pointer;background:#0284c7;color:#fff;font-weight:bold;font-size:11px;';
+          row.textContent = 'Usar: ' + (modality.modalTitle || '') + ' de ' + customQ;
+          row.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            insertActuacionLine(formatImagingSentence((modality.modalTitle || modality.key) + ' de ' + customQ, modality.prefix));
+          });
+          listEl.appendChild(row);
+          return;
+        }
+
+        filteredItems.forEach((study, idx) => {
+          const row = doc.createElement('div');
+          const isAct = idx === subIdx;
+          row.style.cssText =
+            'padding:4px 8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #f1f5f9;' +
+            (isAct ? 'background:#0284c7;color:#fff;font-weight:bold;' : 'background:#fff;color:#1e293b;');
+
+          const txt = doc.createElement('span');
+          txt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          txt.textContent = study.replace('%parte%', '[...]');
+          row.appendChild(txt);
+
+          if (study.includes('%parte%')) {
+            const badge = doc.createElement('span');
+            badge.style.cssText = 'font-size:9.5px;padding:1px 4px;border-radius:3px;white-space:nowrap;' +
+              (isAct ? 'background:rgba(255,255,255,0.22);color:#fff;' : 'background:#e0f2fe;color:#0369a1;');
+            badge.textContent = 'texto libre';
+            row.appendChild(badge);
+          }
+
+          row.addEventListener('mouseenter', () => {
+            if (subIdx !== idx) {
+              subIdx = idx;
+              renderStudyList();
+            }
+          });
+          row.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            chooseStudy(study);
+          });
+          listEl.appendChild(row);
+        });
+      }
+
+      searchInput.addEventListener('input', () => {
+        const q = normalizeSmartText(searchInput.value.trim());
+        filteredItems = q
+          ? modality.items.filter((it) => normalizeSmartText(it).includes(q))
+          : modality.items.slice();
+        subIdx = 0;
+        renderStudyList();
+      });
+
+      searchInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filteredItems.length > 0) {
+            subIdx = (subIdx + 1) % filteredItems.length;
+            renderStudyList();
+          }
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filteredItems.length > 0) {
+            subIdx = (subIdx - 1 + filteredItems.length) % filteredItems.length;
+            renderStudyList();
+          }
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filteredItems.length > 0) {
+            chooseStudy(filteredItems[subIdx]);
+          } else if (searchInput.value.trim()) {
+            insertActuacionLine(formatImagingSentence((modality.modalTitle || modality.key) + ' de ' + searchInput.value.trim(), modality.prefix));
+          }
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closePanel(true);
+        }
+      });
+
+      renderStudyList();
+      panel.style.display = 'block';
+      positionPanel();
+
+      setTimeout(() => {
+        try { searchInput.focus(); } catch (_) {}
+      }, 10);
+    }
+
+    function handleSelectActuacionItem(item) {
+      if (item && item.type === 'imaging') {
+        renderImagingSearch(item);
+      } else if (item && item.text) {
+        insertActuacionLine(item.text);
+      }
+    }
+
+    function renderSuggestions() {
+      while (panel.firstChild) panel.removeChild(panel.firstChild);
+
+      const header = doc.createElement('div');
+      header.style.cssText = 'padding:4px 8px;font-size:10px;font-weight:bold;display:flex;align-items:center;justify-content:space-between;background:#e0f2fe;color:#0369a1;border-bottom:1px solid #bae6fd;';
+
+      const leftTitle = doc.createElement('span');
+      leftTitle.textContent = '@ Actuación Smart (Indicaciones / Imágenes)';
+      header.appendChild(leftTitle);
+
+      const rightHint = doc.createElement('span');
+      rightHint.style.cssText = 'font-weight:normal;opacity:0.85;font-size:9.5px;';
+      rightHint.textContent = '↑↓ · Enter · Esc';
+      header.appendChild(rightHint);
+      panel.appendChild(header);
+
+      const list = doc.createElement('div');
+      list.style.cssText = 'max-height:195px;overflow-y:auto;';
+
+      matches.forEach((item, idx) => {
+        const row = doc.createElement('div');
+        const isActive = idx === activeIndex;
+        row.style.cssText =
+          'padding:4px 8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #f1f5f9;' +
+          (isActive ? 'background:#0284c7;color:#ffffff;font-weight:bold;' : 'background:#ffffff;color:#1e293b;');
+
+        const tagSpan = doc.createElement('span');
+        tagSpan.style.cssText = 'font-family:Consolas,monospace;font-size:10.5px;white-space:nowrap;' + (isActive ? 'color:#e0f2fe;' : 'color:#0284c7;font-weight:bold;');
+        tagSpan.textContent = '@' + item.key;
+        row.appendChild(tagSpan);
+
+        const descSpan = doc.createElement('span');
+        descSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:right;font-size:10.5px;opacity:' + (isActive ? '0.98' : '0.82') + ';';
+        descSpan.textContent = item.type === 'imaging' ? item.label : item.text;
+        row.appendChild(descSpan);
+
+        row.addEventListener('mouseenter', () => {
+          if (activeIndex !== idx) {
+            activeIndex = idx;
+            renderSuggestions();
+          }
+        });
+
+        row.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          handleSelectActuacionItem(item);
+        });
+
+        list.appendChild(row);
+      });
+
+      panel.appendChild(list);
+      panel.style.display = 'block';
+      positionPanel();
+    }
+
+    function evaluateTrigger() {
+      if (subMode) return;
+      const val = textarea.value || '';
+      const cursor = textarea.selectionStart || 0;
+      const before = val.slice(0, cursor);
+      const idx = before.lastIndexOf('@');
+
+      if (idx === -1) {
+        dismissedTriggerIndex = -1;
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      if (idx === dismissedTriggerIndex) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+      dismissedTriggerIndex = -1;
+
+      const query = before.slice(idx + 1);
+      if (query.includes('\n') || query.includes(' ') || query.length > 30) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      const normQ = normalizeSmartText(query.trim());
+      const filtered = normQ
+        ? smartData.actuaciones
+            .filter((a) => normalizeSmartText(a.key + ' ' + (a.label || a.text || '')).includes(normQ))
+            .slice(0, 8)
+        : smartData.actuaciones.slice(0, 8);
+
+      if (filtered.length === 0) {
+        if (panel.style.display !== 'none') closePanel(false);
+        return;
+      }
+
+      triggerIndex = idx;
+      cursorAtTrigger = cursor;
+      matches = filtered;
+      if (activeIndex >= matches.length) activeIndex = 0;
+      renderSuggestions();
+    }
+
+    textarea.addEventListener('input', () => {
+      subMode = false;
+      activeIndex = 0;
+      evaluateTrigger();
+    });
+
+    textarea.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none' || subMode || matches.length === 0) return;
+
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex + 1) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        activeIndex = (activeIndex - 1 + matches.length) % matches.length;
+        renderSuggestions();
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        handleSelectActuacionItem(matches[activeIndex]);
+      } else if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
+        closePanel(true);
+      }
+    }, true);
+
+    win.addEventListener('keydown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (ev.key === 'Escape' || ev.key === 'Esc' || ev.keyCode === 27) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        if (triggerIndex >= 0) dismissedTriggerIndex = triggerIndex;
+        closePanel(true);
+      }
+    }, true);
+
+    doc.addEventListener('mousedown', (ev) => {
+      if (panel.style.display === 'none') return;
+      if (!panel.contains(ev.target) && ev.target !== textarea) {
+        closePanel(false);
+      }
+    });
+
+    win.addEventListener('resize', positionPanel);
+    win.addEventListener('scroll', positionPanel, true);
+  }
+
+  // Listen for live sync updates & active patient queries from background.js (works even when Firefox is minimized!)
   browser.runtime.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== 'AVIS_APPLY_FIELDS') return;
+    if (!msg) return;
+    if (msg.type === 'GET_AVIS_ACTIVE_PATIENT') {
+      const patient = extractActiveAvisPatient();
+      if (patient) return Promise.resolve({ ok: true, patient });
+      return;
+    }
+    if (msg.type !== 'AVIS_APPLY_FIELDS') return;
 
     const payload = msg.payload || {};
     const allowEmpty = Boolean(msg.syncEmpty);

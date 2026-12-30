@@ -16,6 +16,7 @@ try {
 
 const BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-sync';
 const AGENDA_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-agenda';
+const ACTIVE_PATIENT_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-active-patient';
 const COMMAND_BRIDGE_URL = 'http://127.0.0.1:8765/api/avis-command';
 const LAB_STATUS_BRIDGE_URL = 'http://127.0.0.1:8765/api/portal-lab-status';
 const LAB_IMPORT_BRIDGE_URL = 'http://127.0.0.1:8765/api/portal-lab-import';
@@ -48,6 +49,167 @@ let lastAgenda = {
   updatedAt: 0,
   pageUrl: '',
 };
+let lastActivePatient = null;
+// Map<tabId, number> tracking most recently focused/opened AVIS HC tab (both editable & read-only)
+const avisHcLastFocus = new Map();
+
+try {
+  if (browser.tabs && browser.tabs.onActivated) {
+    browser.tabs.onActivated.addListener((info) => {
+      if (info && info.tabId) avisHcLastFocus.set(info.tabId, Date.now());
+    });
+  }
+  if (browser.windows && browser.windows.onFocusChanged) {
+    browser.windows.onFocusChanged.addListener((windowId) => {
+      if (!windowId || windowId === browser.windows.WINDOW_ID_NONE) return;
+      browser.tabs.query({ active: true, windowId }).then((tabs) => {
+        if (tabs && tabs[0] && tabs[0].id) {
+          avisHcLastFocus.set(tabs[0].id, Date.now());
+        }
+      }).catch(() => {});
+    });
+  }
+} catch (_) {}
+
+async function pushActivePatientToBridge(patient) {
+  if (!patient || (!patient.nombre && !patient.rut)) return;
+  try {
+    await fetch(ACTIVE_PATIENT_BRIDGE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patient),
+    });
+  } catch (_) {}
+}
+
+const INLINE_EXTRACT_AVIS_PATIENT_CODE = `(function() {
+  try {
+    var barraEl = document.getElementById('barra');
+    var barraText = barraEl ? String(barraEl.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+    var edadInput = document.getElementById('EdadPaciente');
+    var title = document.title || '';
+    var isHcTitle = /historia\\s+cl[i\\u00ed]nica/i.test(title);
+    if (!barraEl && !edadInput && !isHcTitle) return null;
+
+    var nombre = '';
+    if (barraText && barraText.indexOf('|') !== -1) {
+      nombre = barraText.split('|')[0].trim();
+    } else if (isHcTitle) {
+      var mT = title.match(/\\]\\s*([^-]+?)\\s*-\\s*\\(/);
+      if (mT) nombre = mT[1].trim();
+    }
+    var rut = '';
+    if (barraText) {
+      var mR = barraText.match(/R\\.?\\s*U\\.?\\s*[NT]\\.?\\s*:\\s*([0-9.\\-kK]+)/i);
+      if (mR) rut = mR[1].trim();
+    }
+    if (!rut && isHcTitle) {
+      var mTR = title.match(/\\(([0-9.\\-kK]+)\\)\\s*$/);
+      if (mTR) rut = mTR[1].trim();
+    }
+    var edadNum = null;
+    if (edadInput && edadInput.value !== '' && !isNaN(Number(edadInput.value))) {
+      edadNum = parseInt(edadInput.value, 10);
+    } else if (barraText) {
+      var mA = barraText.match(/(\\d+)\\s*a[\\u00f1n]os/i);
+      if (mA) edadNum = parseInt(mA[1], 10);
+    }
+    var edad = edadNum !== null ? String(edadNum) : '';
+    var sexo = '';
+    if (barraText) {
+      var mS = barraText.match(/Sexo\\s*:\\s*([A-Za-z\\u00C0-\\u024F]+)/i);
+      if (mS) {
+        var sv = mS[1].trim().toLowerCase();
+        if (/^(mujer|femenin|fem|f$)/.test(sv)) sexo = 'Femenino';
+        else if (/^(hombre|masculin|masc|var[o\\u00f3]n|m$)/.test(sv)) sexo = 'Masculino';
+      }
+    }
+    var prevision = '';
+    if (/\\bISAPRE\\b/i.test(barraText)) prevision = 'ISAPRE';
+    else if (/\\bFONASA\\b/i.test(barraText)) prevision = 'FONASA';
+    if (!nombre) return null;
+    return { nombre: nombre, rut: rut, edad: edad, edadNum: edadNum, sexo: sexo, prevision: prevision, title: title };
+  } catch (e) {
+    return null;
+  }
+})();`;
+
+async function queryActiveAvisPatient() {
+  const candidates = [];
+  const seen = new Set();
+
+  try {
+    const allTabs = await browser.tabs.query({});
+    const scored = [];
+    for (const tab of allTabs) {
+      if (!tab.id || !tab.url) continue;
+      if (tab.url.startsWith('about:') || tab.url.startsWith('moz-extension:')) continue;
+      const isHcUrl = /\/HC\.cfm(?:\?|$|#)/i.test(tab.url || '');
+      const isHcTitle = /historia\s+cl[ií]nica/i.test(tab.title || '');
+      if (!isHcUrl && !isHcTitle) continue;
+      // Treat read-only HC (modoVisualizacion=0) and editable HC (modoVisualizacion=1) equally:
+      // prioritize whichever AVIS HC tab was most recently focused/accessed by the user.
+      const lastFocus = Math.max(
+        avisHcLastFocus.get(tab.id) || 0,
+        typeof tab.lastAccessed === 'number' ? tab.lastAccessed : 0
+      );
+      scored.push({
+        tabId: tab.id,
+        title: tab.title || '',
+        active: Boolean(tab.active),
+        lastFocus,
+      });
+    }
+    scored.sort((a, b) => (b.lastFocus - a.lastFocus) || (Number(b.active) - Number(a.active)));
+    for (const s of scored) {
+      if (!seen.has(s.tabId)) {
+        seen.add(s.tabId);
+        candidates.push(s);
+      }
+    }
+  } catch (_) {}
+
+  for (const cand of candidates) {
+    const tabId = cand.tabId;
+    // 1. Try existing content script in top frame
+    try {
+      const resp = await browser.tabs.sendMessage(tabId, { type: 'GET_AVIS_ACTIVE_PATIENT' }, { frameId: 0 });
+      if (resp && resp.ok && resp.patient && resp.patient.nombre) {
+        lastActivePatient = { ...resp.patient, tabId, updatedAt: Date.now() };
+        pushActivePatientToBridge(lastActivePatient);
+        return lastActivePatient;
+      }
+    } catch (_) {}
+
+    // 2. Direct DOM read via executeScript in top frame (works even if AVIS tab was open BEFORE extension reload!)
+    try {
+      if (browser.tabs && typeof browser.tabs.executeScript === 'function') {
+        const results = await browser.tabs.executeScript(tabId, {
+          code: INLINE_EXTRACT_AVIS_PATIENT_CODE,
+          frameId: 0,
+        });
+        const extracted = Array.isArray(results) ? results[0] : null;
+        if (extracted && extracted.nombre) {
+          lastActivePatient = { ...extracted, tabId, updatedAt: Date.now() };
+          pushActivePatientToBridge(lastActivePatient);
+          return lastActivePatient;
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fallback: try any frame content script
+    try {
+      const resp = await browser.tabs.sendMessage(tabId, { type: 'GET_AVIS_ACTIVE_PATIENT' });
+      if (resp && resp.ok && resp.patient && resp.patient.nombre) {
+        lastActivePatient = { ...resp.patient, tabId, updatedAt: Date.now() };
+        pushActivePatientToBridge(lastActivePatient);
+        return lastActivePatient;
+      }
+    } catch (_) {}
+  }
+
+  return null;
+}
 // Map<tabId, frameId> pointing directly to lista_consulta.cfm iframe
 const avisAgendaTabs = new Map();
 // Map<tabId, frameId> pointing directly to portada_hc.cfm iframe
@@ -78,7 +240,7 @@ let cachedPdfjsLib = null;
 
 async function parseCybPdfBytes(bytesArray, sourceUrl) {
   if (!cachedPdfjsLib) {
-    const mod = await import(browser.runtime.getURL('lib/pdf.min.mjs'));
+    const mod = await import('./lib/pdf.min.mjs');
     mod.GlobalWorkerOptions.workerSrc = browser.runtime.getURL('lib/pdf.worker.min.mjs');
     cachedPdfjsLib = mod;
   }
@@ -237,7 +399,10 @@ async function handleOpenCybCommand(params) {
   const created = await browser.tabs.create({ url: CYB_LOGIN_URL, active: true });
   try {
     if (created && created.windowId !== undefined) {
-      await browser.windows.update(created.windowId, { focused: true });
+      const win = await browser.windows.get(created.windowId);
+      const updateOpts = { focused: true };
+      if (win && win.state === 'minimized') updateOpts.state = 'normal';
+      await browser.windows.update(created.windowId, updateOpts);
     }
   } catch (_) {}
   return { executed: true, tabId: created && created.id };
@@ -247,6 +412,10 @@ async function executeAvisCommand(command) {
   if (!command || !command.action) return { executed: false };
   if (command.action === 'open_cyb') {
     return handleOpenCybCommand(command.params || {});
+  }
+  if (command.action === 'fetch_active_patient') {
+    const patient = await queryActiveAvisPatient();
+    return { executed: true, found: Boolean(patient) };
   }
   const isPortadaCmd = PORTADA_ACTIONS.has(command.action);
   const shouldFocus = FOCUS_ACTIONS.has(command.action);
@@ -559,6 +728,21 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 
   if (msg.type === 'PORTAL_WEB_GET_AGENDA') {
     return Promise.resolve({ ok: true, payload: lastAgenda });
+  }
+
+  if (msg.type === 'AVIS_ACTIVE_PATIENT' && msg.patient) {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (tabId) avisHcLastFocus.set(tabId, Date.now());
+    lastActivePatient = { ...msg.patient, tabId: tabId || 0, updatedAt: Date.now() };
+    pushActivePatientToBridge(lastActivePatient);
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.type === 'PORTAL_WEB_GET_ACTIVE_PATIENT') {
+    return queryActiveAvisPatient().then((patient) => ({
+      ok: Boolean(patient),
+      patient: patient || null,
+    }));
   }
 
   if (msg.type === 'AVIS_PORTADA_READY') {

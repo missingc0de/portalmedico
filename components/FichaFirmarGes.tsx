@@ -4,10 +4,12 @@ import FormField from './FormField';
 import RutInput, { formatRutChilean } from './RutInput';
 import { patologiasGesGenerales, patologiasGesOncologicas } from '../data/gesData';
 import { generateGesPdf } from '../services/pdfGenerator';
+import { AvisActivePatient } from '../services/avisSyncService';
 
 interface FichaFirmarGesProps {
   loggedInUser: User;
   onClose: () => void;
+  importedAvisPatient?: (AvisActivePatient & { _importId: number }) | null;
 }
 
 const CESFAM_OPTIONS: CESFAM[] = [
@@ -18,7 +20,7 @@ const CESFAM_OPTIONS: CESFAM[] = [
 
 const stripAccents = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export const FichaFirmarGes: React.FC<FichaFirmarGesProps> = ({ loggedInUser, onClose }) => {
+export const FichaFirmarGes: React.FC<FichaFirmarGesProps> = ({ loggedInUser, onClose, importedAvisPatient }) => {
   const [formData, setFormData] = useState({
     institucion: 'CESFAM San Juan' as CESFAM,
     direccionEstablecimiento: 'Jaime Juan Oliver S/N',
@@ -33,8 +35,8 @@ export const FichaFirmarGes: React.FC<FichaFirmarGesProps> = ({ loggedInUser, on
     nombreSocial: '',
     rut: '',
     direccion: '',
-    comuna: '',
-    telefono: '',
+    comuna: 'COQUIMBO',
+    telefono: '+569 ',
     correo: '',
     
     // Prevision
@@ -66,6 +68,28 @@ export const FichaFirmarGes: React.FC<FichaFirmarGesProps> = ({ loggedInUser, on
   const [searchOnco, setSearchOnco] = useState('');
   const [isGeneralOpen, setIsGeneralOpen] = useState(false);
   const [isOncoOpen, setIsOncoOpen] = useState(false);
+
+  // Apply patient data imported from active AVIS Historia Clínica
+  useEffect(() => {
+    if (!importedAvisPatient) return;
+    setFormData((prev) => {
+      const next = { ...prev };
+      if (importedAvisPatient.nombre) {
+        const cleanName = importedAvisPatient.nombre.trim();
+        next.nombreLegal = cleanName;
+        const firstName = cleanName.split(/\s+/)[0] || '';
+        if (firstName) next.nombreSocial = firstName;
+      }
+      if (importedAvisPatient.rut) next.rut = formatRutChilean(importedAvisPatient.rut);
+      if (typeof importedAvisPatient.edadNum === 'number') {
+        next.isMenorEdad = importedAvisPatient.edadNum < 18;
+      }
+      if (importedAvisPatient.prevision === 'FONASA' || importedAvisPatient.prevision === 'ISAPRE') {
+        next.prevision = importedAvisPatient.prevision;
+      }
+      return next;
+    });
+  }, [importedAvisPatient]);
 
   // Sync inputs with state if preset
   useEffect(() => {

@@ -2,13 +2,14 @@ import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 
 import { User } from '../types';
 import CertificadoMedicoForm from './CertificadoMedicoForm';
 import FormField from './FormField';
-import RutInput from './RutInput';
+import RutInput, { formatRutChilean } from './RutInput';
 import {
   SharedGeneratorPatientData,
   getSharedGeneratorPatient,
   setSharedGeneratorPatient,
   subscribeSharedGeneratorPatient,
 } from '../services/sharedGeneratorPatient';
+import { fetchActiveAvisPatient } from '../services/avisSyncService';
 
 const OrdenLaboratorioForm = lazy(() => import('./OrdenLaboratorioForm'));
 const OrdenImagenologiaForm = lazy(() => import('./OrdenImagenologiaForm'));
@@ -41,7 +42,26 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
 }) => {
   const [activeDoc, setActiveDoc] = useState<DocWindowType>('certificado');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [avisImportStatus, setAvisImportStatus] = useState<'idle' | 'loading' | 'ok' | 'empty'>('idle');
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const handleImportFromAvis = useCallback(async () => {
+    setAvisImportStatus('loading');
+    const patient = await fetchActiveAvisPatient();
+    if (patient && (patient.nombre || patient.rut || patient.edad)) {
+      const patch: Partial<SharedGeneratorPatientData> = {};
+      if (patient.nombre) patch.nombrePaciente = patient.nombre;
+      if (patient.rut) patch.rutPaciente = formatRutChilean(patient.rut);
+      if (patient.edad) patch.edad = patient.edad;
+      setPatientData((prev) => ({ ...prev, ...patch }));
+      setSharedGeneratorPatient(patch);
+      setAvisImportStatus('ok');
+      window.setTimeout(() => setAvisImportStatus('idle'), 2200);
+    } else {
+      setAvisImportStatus('empty');
+      window.setTimeout(() => setAvisImportStatus('idle'), 2500);
+    }
+  }, []);
 
   const [patientData, setPatientData] = useState<SharedGeneratorPatientData>(() => {
     const shared = getSharedGeneratorPatient();
@@ -278,16 +298,48 @@ export const CertificadoMedicoWindow: React.FC<CertificadoMedicoWindowProps> = (
           )}
         </div>
 
-        {/* Botón cerrar */}
-        <button
-          onClick={onClose}
-          className="p-1 rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors shrink-0 cursor-pointer"
-          title="Cerrar"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+        {/* Acciones derecha: Importar desde AVIS + Cerrar */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleImportFromAvis}
+            disabled={avisImportStatus === 'loading'}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer border ${
+              avisImportStatus === 'ok'
+                ? 'bg-emerald-500/90 border-emerald-300/60 text-white'
+                : avisImportStatus === 'empty'
+                  ? 'bg-amber-500/90 border-amber-300/60 text-white'
+                  : 'bg-white/15 hover:bg-white/25 border-white/25 text-white'
+            }`}
+            title="Importar Nombre, RUT y Edad desde la ficha activa en AVIS"
+          >
+            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span className="whitespace-nowrap">
+              {avisImportStatus === 'loading'
+                ? 'Importando...'
+                : avisImportStatus === 'ok'
+                  ? 'Importado ✓'
+                  : avisImportStatus === 'empty'
+                    ? 'Sin ficha AVIS'
+                    : 'Importar AVIS'}
+            </span>
+          </button>
+
+          {/* Botón cerrar */}
+          <button
+            onClick={onClose}
+            className="p-1 rounded-full hover:bg-white/20 text-white/90 hover:text-white transition-colors shrink-0 cursor-pointer"
+            title="Cerrar"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Contenido: Datos constantes del paciente + Formulario específico */}

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Portal Médico → AVIS Sync",
-  "version": "1.0.18",
+  "version": "1.0.26",
   "description": "Sincroniza dinámicamente Anamnesis, Exploración, Actuación, Parámetros Clínicos y la Lista de Consulta (Mis Pacientes) entre Portal Médico y AVIS en tiempo real.",
   "browser_specific_settings": {
     "gecko": {

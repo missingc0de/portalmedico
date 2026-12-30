@@ -44,6 +44,21 @@ export function useEcicepTabs(storagePrefix: string, defaultBaseLabel: string) {
     }
   }, [metaKey, meta]);
 
+  // Automatically rename active Ingreso/Control ECICEP tab when AVIS sync starts
+  useEffect(() => {
+    const handleRenameFromAvis = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ name?: string }>).detail;
+      const trimmed = String(detail?.name || '').trim();
+      if (!trimmed) return;
+      setMeta((prev) => ({
+        ...prev,
+        tabs: prev.tabs.map((t) => (t.id === prev.activeTabId ? { ...t, name: trimmed } : t)),
+      }));
+    };
+    window.addEventListener('portalmedico-avis-rename-ecicep-tab', handleRenameFromAvis);
+    return () => window.removeEventListener('portalmedico-avis-rename-ecicep-tab', handleRenameFromAvis);
+  }, []);
+
   // First tab ('1') preserves the legacy storage key so existing drafts remain intact
   const activeStorageKey =
     meta.activeTabId === '1'

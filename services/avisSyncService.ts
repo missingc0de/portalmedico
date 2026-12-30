@@ -254,6 +254,7 @@ export function startAvisSyncNow(): void {
   lastSentSerialized = '';
   updateInjectedButtonUI();
   pushCurrentFields(true);
+  void importDemographicsFromAvisOnSyncStart();
 }
 
 /**
@@ -539,4 +540,224 @@ export function startAvisSyncObserver(getSourceName?: () => string): () => void 
     stopAvisSync(true);
     void postPortalLabStatus(false, '', true);
   };
+}
+
+export interface AvisActivePatient {
+  nombre: string;
+  rut: string;
+  edad: string;
+  edadNum?: number | null;
+  sexo?: string;
+  prevision?: string;
+  updatedAt?: number;
+}
+
+function isInsideFloatingWindow(el: Element): boolean {
+  let cur: Element | null = el;
+  while (cur) {
+    const cls = cur.className;
+    if (typeof cls === 'string' && cls.includes('fixed') && (cls.includes('z-[60]') || cls.includes('z-50'))) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function applyAvisDemographicsToActiveForm(patient: AvisActivePatient): void {
+  // 1. Edad (solo años, solo el número)
+  const edadNumStr =
+    typeof patient.edadNum === 'number'
+      ? String(patient.edadNum)
+      : (String(patient.edad || '').match(/\d+/) || [''])[0];
+
+  if (edadNumStr) {
+    const edadCandidates = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[name="edad"], input#edad')
+    ).filter((el) => el.type !== 'hidden' && !el.disabled && !el.readOnly && !isInsideFloatingWindow(el));
+
+    const edadInput = edadCandidates[0];
+    if (edadInput && edadInput.value !== edadNumStr) {
+      const desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+      if (desc && desc.set) desc.set.call(edadInput, edadNumStr);
+      else edadInput.value = edadNumStr;
+      edadInput.dispatchEvent(new Event('input', { bubbles: true }));
+      edadInput.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  // 2. Sexo (radios o select en la ficha activa)
+  const rawSexo = String(patient.sexo || '').trim().toLowerCase();
+  const isFem = /^(f|mujer|femenin)/.test(rawSexo);
+  const isMasc = /^(m|hombre|masculin|var[oó]n)/.test(rawSexo);
+
+  if (isFem || isMasc) {
+    const matchesTargetSexo = (val: string): boolean => {
+      const v = (val || '').trim().toLowerCase();
+      if (isFem) return /^(f|mujer|femenin)/.test(v);
+      if (isMasc) return /^(m|hombre|masculin|var[oó]n)/.test(v);
+      return false;
+    };
+
+    const radios = Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="sexo"]')
+    ).filter((el) => !el.disabled && !isInsideFloatingWindow(el));
+
+    let appliedSexo = false;
+    for (const radio of radios) {
+      const lblText = radio.closest('label')?.textContent || '';
+      if (matchesTargetSexo(radio.value) || matchesTargetSexo(lblText)) {
+        if (!radio.checked) {
+          radio.click();
+        }
+        appliedSexo = true;
+        break;
+      }
+    }
+
+    if (!appliedSexo) {
+      const selects = Array.from(
+        document.querySelectorAll<HTMLSelectElement>('select[name="sexo"], select#sexo')
+      ).filter((el) => !el.disabled && !isInsideFloatingWindow(el));
+
+      const sel = selects[0];
+      if (sel) {
+        const opt = Array.from(sel.options).find(
+          (o) => matchesTargetSexo(o.value) || matchesTargetSexo(o.textContent || '')
+        );
+        if (opt && sel.value !== opt.value) {
+          const desc = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value');
+          if (desc && desc.set) desc.set.call(sel, opt.value);
+          else sel.value = opt.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+    }
+  }
+
+  // 3. Si es Ingreso o Control ECICEP, nombrar la pestaña activa con el nombre completo del paciente
+  const fullName = String(patient.nombre || '').trim();
+  if (fullName) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('portalmedico-avis-rename-ecicep-tab', { detail: { name: fullName } })
+      );
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function importDemographicsFromAvisOnSyncStart(): Promise<void> {
+  try {
+    const patient = await fetchActiveAvisPatient();
+    if (!patient || !isSyncActive) return;
+    applyAvisDemographicsToActiveForm(patient);
+    // Re-push summary shortly after React updates Edad/Sexo in Resumen Ficha Clínica
+    window.setTimeout(() => {
+      if (isSyncActive) pushCurrentFields(true);
+    }, 180);
+  } catch {
+    // ignore
+  }
+}
+
+const ACTIVE_PATIENT_ENDPOINTS = [
+  'http://127.0.0.1:8765/api/avis-active-patient',
+  '/api/avis-active-patient',
+];
+
+const COMMAND_ENDPOINTS = [
+  'http://127.0.0.1:8765/api/avis-command',
+  '/api/avis-command',
+];
+
+async function readBridgeActivePatient(): Promise<(AvisActivePatient & { seq?: number }) | null> {
+  for (const url of ACTIVE_PATIENT_ENDPOINTS) {
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && (data.nombre || data.rut)) {
+          return data;
+        }
+        return { nombre: '', rut: '', edad: '', seq: data?.seq || 0, updatedAt: data?.updatedAt || 0 };
+      }
+    } catch {
+      // Try next endpoint
+    }
+  }
+  return null;
+}
+
+/**
+ * Fetches Nombre, RUT and Edad from the currently active Historia Clínica tab in AVIS
+ * via the Firefox/Chrome extension (works both in Portal Médico Web and PC WebView2).
+ */
+export async function fetchActiveAvisPatient(): Promise<AvisActivePatient | null> {
+  // 1. Try direct Web Extension postMessage bridge first (immune to Firefox Xray Vision; works in Firefox & Chrome Web)
+  const webResult = await new Promise<{ answered: boolean; patient: AvisActivePatient | null }>((resolve) => {
+    const requestId = `pm_pat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    let settled = false;
+    const finish = (answered: boolean, patient: AvisActivePatient | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMsg);
+      window.clearTimeout(timer);
+      resolve({ answered, patient });
+    };
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.source !== window || !ev.data || ev.data.type !== 'PM_AVIS_ACTIVE_PATIENT_RES') return;
+      if (ev.data.requestId && ev.data.requestId !== requestId) return;
+      const patient = ev.data.ok && ev.data.patient ? (ev.data.patient as AvisActivePatient) : null;
+      finish(true, patient);
+    };
+    const timer = window.setTimeout(() => finish(false, null), 1200);
+    window.addEventListener('message', onMsg);
+    try {
+      window.postMessage({ type: 'PM_AVIS_ACTIVE_PATIENT_REQ', requestId }, '*');
+    } catch {
+      finish(false, null);
+    }
+  });
+
+  if (webResult.answered) {
+    return (webResult.patient && (webResult.patient.nombre || webResult.patient.rut))
+      ? webResult.patient
+      : null;
+  }
+
+  // 2. Local PC WebView2 bridge: ask extension to query the currently active AVIS tab now
+  const initial = await readBridgeActivePatient();
+  const initialSeq = initial?.seq || 0;
+
+  for (const url of COMMAND_ENDPOINTS) {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fetch_active_patient', params: {} }),
+      });
+      if (resp.ok) break;
+    } catch {
+      // Try next endpoint
+    }
+  }
+
+  // Poll briefly for fresh patient data pushed by the extension (polls commands every 400ms)
+  const deadline = Date.now() + 1300;
+  while (Date.now() < deadline) {
+    await new Promise((r) => window.setTimeout(r, 200));
+    const current = await readBridgeActivePatient();
+    if (current && (current.seq || 0) > initialSeq && (current.nombre || current.rut)) {
+      return current;
+    }
+  }
+
+  // Fallback to cached active patient on bridge if recent
+  if (initial && (initial.nombre || initial.rut)) {
+    return initial;
+  }
+
+  return webResult.patient;
 }

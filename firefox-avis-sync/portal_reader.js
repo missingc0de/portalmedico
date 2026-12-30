@@ -8,6 +8,35 @@
 
   if (window !== window.top) return;
 
+  // Always handle active AVIS patient import requests from Portal Médico Web via window.postMessage
+  // (Structured clone avoids Firefox Xray Vision blocking CustomEvent.detail objects across compartments)
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'PM_AVIS_ACTIVE_PATIENT_REQ') return;
+    const requestId = String(ev.data.requestId || '');
+    browser.runtime.sendMessage({ type: 'PORTAL_WEB_GET_ACTIVE_PATIENT' }).then((resp) => {
+      window.postMessage({
+        type: 'PM_AVIS_ACTIVE_PATIENT_RES',
+        requestId,
+        ok: Boolean(resp && resp.ok && resp.patient),
+        patient: (resp && resp.patient) ? {
+          nombre: String(resp.patient.nombre || ''),
+          rut: String(resp.patient.rut || ''),
+          edad: String(resp.patient.edad || ''),
+          edadNum: typeof resp.patient.edadNum === 'number' ? resp.patient.edadNum : null,
+          sexo: String(resp.patient.sexo || ''),
+          prevision: String(resp.patient.prevision || ''),
+        } : null,
+      }, '*');
+    }).catch(() => {
+      window.postMessage({
+        type: 'PM_AVIS_ACTIVE_PATIENT_RES',
+        requestId,
+        ok: false,
+        patient: null,
+      }, '*');
+    });
+  });
+
   function findLabFieldsInPage() {
     const dateIds = ['laboratorioFecha', 'ultimoLaboratorioFecha', 'fechaExamenLaboratorio', 'examenesFecha', 'fechaLaboratorio'];
     const textIds = ['laboratorioResultados', 'ultimoLaboratorioResultados', 'resultadosLaboratorio', 'examenes'];
